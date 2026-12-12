@@ -1,0 +1,543 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Last Light</title>
+<style>
+  :root{
+    --bg:#070b16; --panel:#111a2e; --panel2:#0d1526; --line:#243048; --ink:#eaf0ff; --muted:#93a3c0;
+    --cyan:#4fe0d4; --violet:#a78bfa; --amber:#ffb454; --green:#86efac; --red:#f87171;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;min-height:100%}
+  body{font-family:system-ui,Segoe UI,Roboto,sans-serif;color:var(--ink);background:var(--bg);
+       padding:14px;padding-bottom:40px;overflow-x:hidden}
+  body::before{content:'';position:fixed;inset:0;z-index:-2;
+    background:
+      radial-gradient(60% 50% at 15% 10%, rgba(124,58,237,.20), transparent 60%),
+      radial-gradient(55% 45% at 85% 85%, rgba(20,184,166,.16), transparent 60%),
+      var(--bg);}
+  body::after{content:'';position:fixed;inset:0;z-index:-1;opacity:.55;pointer-events:none;
+    background-image:
+      radial-gradient(1px 1px at 30px 40px,#fff,transparent),
+      radial-gradient(1px 1px at 90px 110px,#dfe9ff,transparent),
+      radial-gradient(1.6px 1.6px at 170px 60px,#fff,transparent),
+      radial-gradient(1px 1px at 210px 160px,#cffaff,transparent),
+      radial-gradient(1.2px 1.2px at 130px 200px,#fff,transparent);
+    background-size:240px 240px;background-repeat:repeat;}
+
+  .wrap{max-width:860px;margin:0 auto}
+  header{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin:4px 0 14px}
+  h1{margin:0;font-size:26px;letter-spacing:.14em;font-weight:800}
+  h1 .lit{color:var(--amber);text-shadow:0 0 18px rgba(255,180,84,.55)}
+  .sub{color:var(--muted);font-size:13px}
+  .winbadge{margin-left:auto;background:rgba(79,224,212,.15);border:1px solid var(--cyan);
+            color:var(--cyan);font-size:12px;font-weight:700;padding:4px 10px;border-radius:999px;display:none}
+
+  .topbar{display:flex;flex-wrap:wrap;gap:8px;position:sticky;top:0;z-index:5;
+          background:rgba(7,11,22,.82);backdrop-filter:blur(6px);padding:8px;border:1px solid var(--line);
+          border-radius:14px;margin-bottom:12px}
+  .chip{display:flex;align-items:center;gap:7px;background:var(--panel);border:1px solid var(--line);
+        border-radius:10px;padding:6px 10px;min-width:118px;flex:1 0 auto}
+  .chip .ic{font-size:17px}
+  .chip .cv{display:flex;flex-direction:column;line-height:1.15}
+  .chip .nm{font-size:10px;letter-spacing:.1em;color:var(--muted);text-transform:uppercase}
+  .chip .amt{font-weight:800;font-size:15px}
+  .chip .rt{font-size:11px;color:var(--muted)}
+
+  .life{display:flex;align-items:center;gap:12px;background:var(--panel);border:1px solid var(--line);
+        border-radius:14px;padding:12px 14px;margin-bottom:12px}
+  .gauge{flex:1;height:16px;background:#0a1222;border:1px solid var(--line);border-radius:999px;overflow:hidden}
+  .gauge>div{height:100%;width:100%;border-radius:999px;transition:width .15s linear}
+  .life .lab{font-size:12px;color:var(--muted);letter-spacing:.08em}
+  .life .big{font-weight:800;font-size:18px}
+  button{font-family:inherit;cursor:pointer}
+  .btn{background:var(--panel2);border:1px solid var(--line);color:var(--ink);border-radius:10px;
+       padding:9px 12px;font-weight:700;font-size:13px}
+  .btn:hover:not(:disabled){border-color:var(--cyan)}
+  .btn:disabled{opacity:.45;cursor:not-allowed}
+  .btn.on{background:rgba(255,180,84,.18);border-color:var(--amber);color:var(--amber)}
+
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px}
+  .card.reactor{border-color:rgba(255,180,84,.5);box-shadow:0 0 24px rgba(255,180,84,.12) inset}
+  .mhead{display:flex;align-items:center;gap:10px}
+  .micon{font-size:22px}
+  .mname{font-weight:800;font-size:15px}
+  .mdesc{font-size:11px;color:var(--muted)}
+  .lvl{margin-left:auto;background:var(--panel2);border:1px solid var(--line);border-radius:8px;
+       padding:2px 8px;font-size:12px;font-weight:800;color:var(--cyan)}
+  .meffect{font-size:12px;color:var(--muted);margin:9px 0}
+  .meffect b{color:var(--ink)}
+  .workers{display:flex;align-items:center;gap:8px;margin:8px 0}
+  .workers button{width:30px;height:30px;border-radius:8px;border:1px solid var(--line);
+                  background:var(--panel2);color:var(--ink);font-size:17px;font-weight:800;line-height:1}
+  .workers .wc{font-weight:800;min-width:42px;text-align:center}
+  .workers .wl{font-size:11px;color:var(--muted)}
+  .up{width:100%;margin-top:4px}
+
+  h2{font-size:13px;letter-spacing:.14em;color:var(--muted);text-transform:uppercase;margin:18px 4px 8px}
+  .rgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
+  .rbtn{text-align:left;display:flex;gap:10px;align-items:flex-start}
+  .rbtn .ri{font-size:18px}
+  .rbtn .rn{font-weight:800;font-size:13px}
+  .rbtn .rd{font-size:11px;color:var(--muted)}
+  .rbtn .rc{font-size:11px;color:var(--amber);margin-top:3px}
+  .rbtn.owned{border-color:var(--green);color:var(--green)}
+  .rbtn.owned .rc{color:var(--green)}
+
+  .log{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:10px 12px;
+       height:118px;overflow:auto;font-size:12.5px;line-height:1.7;color:var(--muted)}
+  .log div:first-child{color:var(--ink)}
+  footer{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:14px}
+  footer .note{font-size:11px;color:var(--muted);flex:1;min-width:200px}
+  footer a{color:var(--muted);text-decoration:none;font-size:13px}
+  footer a:hover{color:var(--cyan)}
+
+  .overlay{position:fixed;inset:0;z-index:20;display:none;align-items:center;justify-content:center;
+           background:rgba(5,8,16,.86);backdrop-filter:blur(3px);padding:20px;text-align:center}
+  .overlay .box{max-width:420px}
+  .overlay h3{font-size:30px;margin:0 0 10px;color:var(--red)}
+  .overlay p{color:var(--muted);line-height:1.6}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>LAST <span class="lit">LIGHT</span></h1>
+    <span class="sub">keep the reactor burning — a colony-survival prototype</span>
+    <span class="winbadge" id="winBadge">✦ Colony endures</span>
+  </header>
+  <div id="app"></div>
+  <footer>
+    <button class="btn" data-action="save">💾 Save</button>
+    <button class="btn" data-action="reset">↺ Reset</button>
+    <span class="note">Autosaves locally. Original prototype inspired by the survival-colony-builder genre — not affiliated with any existing game.</span>
+    <a href="../">← back to Chocobos &amp; Chickabos</a>
+  </footer>
+</div>
+
+<div class="overlay" id="overlay"><div class="box">
+  <h3 id="ovTitle">Life support lost</h3>
+  <p id="ovText"></p>
+  <p><button class="btn" data-action="reset">↺ Start a new colony</button></p>
+</div></div>
+
+<script>
+(function(){
+  "use strict";
+
+  // ---------------- config ----------------
+  var RES=[
+    {key:'scrap',   ic:'🔩', nm:'Scrap'},
+    {key:'rations', ic:'🥫', nm:'Rations'},
+    {key:'fuel',    ic:'⛽', nm:'Fuel'},
+    {key:'crystals',ic:'💎', nm:'Crystals'}
+  ];
+  var MOD={
+    reactor:    {name:'Reactor Core',    icon:'☢️', kind:'reactor', desc:'Burns fuel for life support'},
+    salvage:    {name:'Salvage Rig',     icon:'🛠️', kind:'prod', res:'scrap',    base:1.2, desc:'Produces Scrap'},
+    hydroponics:{name:'Hydroponics Dome',icon:'🌿', kind:'prod', res:'rations',  base:1.0, desc:'Produces Rations'},
+    extractor:  {name:'Fuel Extractor',  icon:'🛢️', kind:'prod', res:'fuel',     base:0.95,desc:'Produces Fuel'},
+    drill:      {name:'Deep Drill',      icon:'💎', kind:'prod', res:'crystals', base:0.40,desc:'Mines Crystals'},
+    galley:     {name:'Galley',          icon:'🍲', kind:'galley', desc:'Feeds the crew (uses Rations)'},
+    habitat:    {name:'Habitat Pods',    icon:'🛏️', kind:'habitat',desc:'Raises crew capacity'},
+    cargo:      {name:'Cargo Hold',      icon:'📦', kind:'cargo',  desc:'Raises storage capacity'}
+  };
+  var ORDER=['reactor','salvage','hydroponics','extractor','drill','galley','habitat','cargo'];
+  var PROD=['salvage','hydroponics','extractor','drill'];
+  var COST_BASE={
+    salvage:{scrap:25}, hydroponics:{scrap:22,rations:12}, extractor:{scrap:28},
+    drill:{scrap:60}, galley:{scrap:20,rations:15}, habitat:{scrap:30}, cargo:{scrap:26}
+  };
+  var RESEARCH={
+    drills:   {name:'Efficient Drills',  icon:'⛏️', desc:'+25% Scrap output', cost:{scrap:120,crystals:10}},
+    shielding:{name:'Reactor Shielding', icon:'🛡️', desc:'−25% Fuel burn',    cost:{scrap:140,crystals:12}},
+    recyclers:{name:'Recyclers',         icon:'♻️', desc:'−25% Ration use',   cost:{scrap:120,rations:60}},
+    habitats: {name:'Expanded Habitats', icon:'🏠', desc:'+3 Crew capacity',  cost:{scrap:150}},
+    nanotools:{name:'Nanotools',         icon:'🔧', desc:'+15% all output',   cost:{scrap:200,crystals:20}}
+  };
+  var CYCLE_LEN=25;                 // seconds per cycle
+  var SAVE_KEY='lastLightSave_v1';
+
+  // ---------------- state ----------------
+  function defaultState(){
+    return {
+      res:{scrap:60, rations:50, fuel:85, crystals:0},
+      modules:{
+        reactor:{level:1,workers:0}, salvage:{level:1,workers:0}, hydroponics:{level:1,workers:0},
+        extractor:{level:1,workers:0}, drill:{level:0,workers:0}, galley:{level:1,workers:0},
+        habitat:{level:1,workers:0}, cargo:{level:1,workers:0}
+      },
+      research:{drills:false,shielding:false,recyclers:false,habitats:false,nanotools:false},
+      crew:4, life:100, health:100, growth:0, overdrive:false,
+      cycle:1, cycleTimer:0, fuelOut:false, won:false, over:false,
+      log:[], lastSave:Date.now()
+    };
+  }
+  var state=defaultState();
+
+  // ---------------- helpers ----------------
+  function lifeFactor(){ return state.life>=100?1:(0.3+0.7*state.life/100); }
+  function prodMult(key){
+    var m=1;
+    if(key==='salvage' && state.research.drills) m*=1.25;
+    if(state.research.nanotools) m*=1.15;
+    return m;
+  }
+  function moduleOutput(key){
+    var m=state.modules[key], cfg=MOD[key];
+    if(cfg.kind!=='prod' || m.level<=0) return 0;
+    return cfg.base * m.level * (1 + 0.5*m.workers) * lifeFactor() * prodMult(key);
+  }
+  function fuelBurn(){
+    var r=state.modules.reactor;
+    var b=0.8*(r.level*0.5+0.6)*(1+0.22*(state.cycle-1))*(state.overdrive?1.8:1);
+    if(state.research.shielding) b*=0.75;
+    return b;
+  }
+  function rationNeed(){ return 0.05*state.crew*(state.research.recyclers?0.75:1); }
+  function crewCap(){ return 3 + state.modules.habitat.level*2 + (state.research.habitats?3:0); }
+  function cap(res){
+    var base=250 + state.modules.cargo.level*220 + state.modules.reactor.level*80;
+    return res==='crystals'? Math.round(base*0.5) : base;
+  }
+  function assignedCrew(){ var a=0; for(var i=0;i<PROD.length;i++) a+=state.modules[PROD[i]].workers; return a; }
+  function idleCrew(){ return state.crew - assignedCrew(); }
+  function maxWorkers(key){ return 1 + state.modules[key].level; }
+
+  function upgradeCost(key){
+    var L=state.modules[key].level;
+    if(key==='reactor'){
+      return { scrap:Math.round(40*Math.pow(1.7,L)), crystals: L<2?0:Math.round(8*Math.pow(1.5,L-1)) };
+    }
+    var b=COST_BASE[key], g=Math.pow(1.55,L), o={};
+    for(var r in b) o[r]=Math.round(b[r]*g);
+    return o;
+  }
+  function affordable(c){
+    return state.res.scrap>=(c.scrap||0) && state.res.rations>=(c.rations||0)
+        && state.res.fuel>=(c.fuel||0) && state.res.crystals>=(c.crystals||0);
+  }
+  function pay(c){
+    state.res.scrap-=(c.scrap||0); state.res.rations-=(c.rations||0);
+    state.res.fuel-=(c.fuel||0); state.res.crystals-=(c.crystals||0);
+  }
+  function drillLocked(){ return state.modules.drill.level===0 && state.modules.reactor.level<2; }
+
+  function grossProd(res){ var s=0; for(var i=0;i<PROD.length;i++){ if(MOD[PROD[i]].res===res) s+=moduleOutput(PROD[i]); } return s; }
+  function netRate(res){ var n=grossProd(res); if(res==='fuel') n-=fuelBurn(); if(res==='rations') n-=rationNeed(); return n; }
+
+  function fmt(n){ n=Math.floor(n); if(n>=10000) return (n/1000).toFixed(1)+'k'; return ''+n; }
+  function rateStr(n){ var a=Math.abs(n); var v=a>=10?n.toFixed(0):n.toFixed(1); return (n>=0?'+':'')+v+'/s'; }
+  function costStr(c){
+    var p=[]; if(c.scrap)p.push('🔩'+c.scrap); if(c.rations)p.push('🥫'+c.rations);
+    if(c.fuel)p.push('⛽'+c.fuel); if(c.crystals)p.push('💎'+c.crystals); return p.join('  ');
+  }
+  function log(msg){
+    state.log.unshift(msg);
+    if(state.log.length>40) state.log.length=40;
+  }
+
+  // ---------------- actions ----------------
+  function upgrade(key){
+    if(state.over) return;
+    if(key==='drill' && drillLocked()) return;
+    var c=upgradeCost(key);
+    if(!affordable(c)) return;
+    pay(c);
+    var wasBuilt=state.modules[key].level>0;
+    state.modules[key].level++;
+    if(key==='reactor' && state.modules.reactor.level===2 && state.modules.drill.level===0)
+      log('🔓 Deep Drill unlocked — build it to mine Crystals.');
+    log((wasBuilt?'⬆️ ':'🏗️ ')+MOD[key].name+' → L'+state.modules[key].level+'.');
+  }
+  function assign(key,d){
+    if(state.over) return;
+    if(MOD[key].kind!=='prod' || state.modules[key].level<=0) return;
+    var m=state.modules[key];
+    if(d>0 && idleCrew()>0 && m.workers<maxWorkers(key)) m.workers++;
+    else if(d<0 && m.workers>0) m.workers--;
+  }
+  function trimWorkers(){
+    // keep assigned <= crew after a loss
+    for(var i=PROD.length-1;i>=0 && assignedCrew()>state.crew;i--){
+      var m=state.modules[PROD[i]];
+      while(m.workers>0 && assignedCrew()>state.crew) m.workers--;
+    }
+  }
+  function buyResearch(key){
+    if(state.over || state.research[key]) return;
+    var c=RESEARCH[key].cost;
+    if(!affordable(c)) return;
+    pay(c); state.research[key]=true;
+    log('🔬 Researched '+RESEARCH[key].name+'.');
+  }
+  function toggleOverdrive(){ if(state.over) return; state.overdrive=!state.overdrive;
+    log(state.overdrive?'🔥 Reactor overdrive ON — more heat, more burn.':'Reactor overdrive off.'); }
+  function gameOver(){ state.over=true; state.overdrive=false; log('💀 Life support failed. The colony goes dark.'); save(); }
+
+  function maybeEvent(){
+    var r=Math.random();
+    if(r<0.22){ var d=Math.round(10+3*state.cycle); state.res.fuel=Math.max(0,state.res.fuel-d);
+      log('🌞 Solar storm — fuel reserves strained (−'+d+' fuel).'); }
+    else if(r<0.40){ var g=Math.round(18+8*state.cycle); state.res.scrap=Math.min(cap('scrap'),state.res.scrap+g);
+      log('🛰️ Salvage drifted in (+'+g+' scrap).'); }
+    else if(r<0.52 && state.crew<crewCap()){ state.crew++; log('🧑‍🚀 Castaway rescued (+1 crew).'); }
+  }
+
+  // ---------------- simulation ----------------
+  function sim(dt){
+    // production
+    for(var i=0;i<PROD.length;i++){
+      var key=PROD[i], out=moduleOutput(key)*dt, res=MOD[key].res;
+      if(out>0) state.res[res]=Math.min(cap(res), state.res[res]+out);
+    }
+    // reactor fuel burn -> life support
+    var burn=fuelBurn()*dt;
+    if(state.res.fuel>=burn){
+      state.res.fuel-=burn;
+      state.life=Math.min(100, state.life + (state.overdrive?14:9)*dt);
+      if(state.fuelOut){ state.fuelOut=false; }
+    } else {
+      state.res.fuel=0;
+      state.life=Math.max(0, state.life - 12*dt);
+      if(!state.fuelOut){ state.fuelOut=true; log('⚠️ Fuel exhausted — life support failing!'); }
+    }
+    // rations -> fed
+    var need=rationNeed()*dt, fed;
+    if(state.res.rations>=need){ state.res.rations-=need; fed=true; } else { state.res.rations=0; fed=false; }
+    // crew health
+    if(state.life<25 || !fed) state.health=Math.max(0, state.health - (state.life<25?10:6)*dt);
+    else state.health=Math.min(100, state.health+8*dt);
+    if(state.health<=0 && state.crew>0){
+      state.crew--; state.health=35; trimWorkers();
+      log('☠️ Lost a crew member'+(state.life<25?' to the cold':' to hunger')+'.');
+      if(state.crew<=0){ state.crew=0; gameOver(); return; }
+    }
+    // crew growth
+    if(fed && state.life>60 && state.crew<crewCap()){
+      state.growth+=dt;
+      if(state.growth>=18){ state.growth=0; state.crew++; log('🧑‍🚀 A crew pod docked (+1).'); }
+    } else state.growth=0;
+    // cycles
+    state.cycleTimer+=dt;
+    if(state.cycleTimer>=CYCLE_LEN){ state.cycleTimer-=CYCLE_LEN; state.cycle++;
+      log('🪐 Cycle '+state.cycle+' — power demand rises.'); maybeEvent(); }
+    // win
+    if(!state.won && state.modules.reactor.level>=5){ state.won=true;
+      log('🎉 Reactor Level 5 reached — the colony endures!'); }
+    // autosave
+    saveTimer+=dt; if(saveTimer>=3){ saveTimer=0; save(); }
+  }
+
+  // ---------------- persistence ----------------
+  function save(){ state.lastSave=Date.now(); try{ localStorage.setItem(SAVE_KEY, JSON.stringify(state)); }catch(e){} }
+  function load(){
+    var s=null; try{ s=JSON.parse(localStorage.getItem(SAVE_KEY)); }catch(e){ s=null; }
+    if(!s) return false;
+    var def=defaultState();
+    ['life','crew','cycle','cycleTimer','overdrive','won','over','health','growth','fuelOut','lastSave'].forEach(function(k){
+      if(s[k]!=null) state[k]=s[k];
+    });
+    if(s.res) for(var r in def.res){ if(typeof s.res[r]==='number') state.res[r]=s.res[r]; }
+    if(s.modules) for(var k in def.modules){ if(s.modules[k]) state.modules[k]={level:(s.modules[k].level|0),workers:(s.modules[k].workers|0)}; }
+    if(s.research) for(var k2 in def.research){ state.research[k2]=!!(s.research&&s.research[k2]); }
+    if(Array.isArray(s.log)) state.log=s.log.slice(0,40);
+    return true;
+  }
+  function offlineProgress(){
+    var el=(Date.now()-(state.lastSave||Date.now()))/1000;
+    if(el>120) el=120;              // clamp: never simulate a huge gap at once
+    if(el<3 || state.over) return;
+    for(var i=0;i<PROD.length;i++){ var key=PROD[i],res=MOD[key].res;
+      state.res[res]=Math.min(cap(res), state.res[res]+moduleOutput(key)*el); }
+    log('🛰️ Welcome back — automation ran for '+Math.round(el)+'s while you were away.');
+  }
+
+  // ---------------- UI build ----------------
+  var el={res:{},mod:{},rsch:{}};
+  var app=document.getElementById('app');
+
+  function buildUI(){
+    var html='';
+    // topbar
+    html+='<div class="topbar" id="topbar">';
+    for(var i=0;i<RES.length;i++){ var R=RES[i];
+      html+='<div class="chip"><span class="ic">'+R.ic+'</span><span class="cv">'+
+            '<span class="nm">'+R.nm+'</span>'+
+            '<span class="amt" data-r="'+R.key+'">0</span>'+
+            '<span class="rt" data-rr="'+R.key+'">+0/s · 0</span></span></div>';
+    }
+    html+='<div class="chip"><span class="ic">🧑‍🚀</span><span class="cv">'+
+          '<span class="nm">Crew</span><span class="amt" id="crewAmt">0</span>'+
+          '<span class="rt" id="crewRt">idle 0</span></span></div>';
+    html+='<div class="chip"><span class="ic">🪐</span><span class="cv">'+
+          '<span class="nm">Cycle</span><span class="amt" id="cycleAmt">1</span>'+
+          '<span class="rt" id="cycleRt">—</span></span></div>';
+    html+='</div>';
+    // life support
+    html+='<div class="life"><span class="ic" style="font-size:22px">🔥</span>'+
+          '<div style="flex:1"><div style="display:flex;justify-content:space-between;margin-bottom:5px">'+
+          '<span class="lab">LIFE SUPPORT</span><span class="big" id="lifePct">100%</span></div>'+
+          '<div class="gauge"><div id="lifeFill"></div></div>'+
+          '<div class="lab" id="burnLab" style="margin-top:5px">fuel burn 0/s</div></div>'+
+          '<button class="btn" id="odBtn" data-action="overdrive">⚡ Overdrive</button></div>';
+    // modules
+    html+='<div class="grid">';
+    for(var m=0;m<ORDER.length;m++){ var key=ORDER[m], cfg=MOD[key], isProd=cfg.kind==='prod';
+      html+='<div class="card'+(key==='reactor'?' reactor':'')+'" data-mod="'+key+'">'+
+            '<div class="mhead"><span class="micon">'+cfg.icon+'</span>'+
+            '<div><div class="mname">'+cfg.name+'</div><div class="mdesc">'+cfg.desc+'</div></div>'+
+            '<span class="lvl" data-f="level">L1</span></div>'+
+            '<div class="meffect" data-f="effect"></div>';
+      if(isProd){
+        html+='<div class="workers" data-f="wrow">'+
+              '<button data-action="assign-" data-key="'+key+'">−</button>'+
+              '<span class="wc" data-f="workers">0</span>'+
+              '<button data-action="assign+" data-key="'+key+'">+</button>'+
+              '<span class="wl">crew assigned</span></div>';
+      }
+      html+='<button class="btn up" data-action="upgrade" data-key="'+key+'" data-f="up">Upgrade</button></div>';
+    }
+    html+='</div>';
+    // research
+    html+='<h2>Research · R&amp;D Lab</h2><div class="rgrid">';
+    for(var rk in RESEARCH){ var R2=RESEARCH[rk];
+      html+='<button class="btn rbtn" data-action="research" data-key="'+rk+'" data-rk="'+rk+'">'+
+            '<span class="ri">'+R2.icon+'</span><span><span class="rn">'+R2.name+'</span><br>'+
+            '<span class="rd">'+R2.desc+'</span><div class="rc">'+costStr(R2.cost)+'</div></span></button>';
+    }
+    html+='</div>';
+    // log
+    html+='<h2>Colony log</h2><div class="log" id="log"></div>';
+    app.innerHTML=html;
+
+    // refs
+    for(var a=0;a<RES.length;a++){ var k=RES[a].key;
+      el.res[k]={amt:app.querySelector('[data-r="'+k+'"]'), rt:app.querySelector('[data-rr="'+k+'"]')}; }
+    el.crewAmt=document.getElementById('crewAmt'); el.crewRt=document.getElementById('crewRt');
+    el.cycleAmt=document.getElementById('cycleAmt'); el.cycleRt=document.getElementById('cycleRt');
+    el.lifePct=document.getElementById('lifePct'); el.lifeFill=document.getElementById('lifeFill');
+    el.burnLab=document.getElementById('burnLab'); el.odBtn=document.getElementById('odBtn');
+    el.logBox=document.getElementById('log');
+    for(var b=0;b<ORDER.length;b++){ var mk=ORDER[b], card=app.querySelector('[data-mod="'+mk+'"]');
+      el.mod[mk]={card:card, level:card.querySelector('[data-f=level]'), effect:card.querySelector('[data-f=effect]'),
+                  workers:card.querySelector('[data-f=workers]'), wrow:card.querySelector('[data-f=wrow]'),
+                  up:card.querySelector('[data-f=up]')}; }
+    for(var rk2 in RESEARCH){ el.rsch[rk2]=app.querySelector('[data-rk="'+rk2+'"]'); }
+
+    el.winBadge=document.getElementById('winBadge');
+    el.overlay=document.getElementById('overlay');
+    el.ovTitle=document.getElementById('ovTitle'); el.ovText=document.getElementById('ovText');
+
+    app.addEventListener('click', onClick);
+    document.querySelector('footer').addEventListener('click', onClick);
+    el.overlay.addEventListener('click', onClick);
+  }
+
+  function onClick(e){
+    var t=e.target.closest('[data-action]'); if(!t) return;
+    var act=t.getAttribute('data-action'), key=t.getAttribute('data-key');
+    if(act==='upgrade') upgrade(key);
+    else if(act==='assign+') assign(key,1);
+    else if(act==='assign-') assign(key,-1);
+    else if(act==='research') buyResearch(key);
+    else if(act==='overdrive') toggleOverdrive();
+    else if(act==='save'){ save(); flash(t,'💾 Saved'); }
+    else if(act==='reset'){ if(window.confirm('Abandon this colony and start over?')){ doReset(); } }
+    render();
+  }
+  function flash(btn,txt){ var o=btn.textContent; btn.textContent=txt; setTimeout(function(){ btn.textContent=o; },900); }
+  function doReset(){ try{ localStorage.removeItem(SAVE_KEY); }catch(e){} state=defaultState();
+    log('🚀 New colony established. Keep the reactor burning.'); render(); }
+
+  // ---------------- render ----------------
+  function render(){
+    for(var i=0;i<RES.length;i++){ var k=RES[i].key, r=el.res[k];
+      r.amt.textContent=fmt(state.res[k]);
+      var nr=netRate(k);
+      r.rt.textContent=rateStr(nr)+' · cap '+fmt(cap(k));
+      r.rt.style.color = nr>0.05?'var(--green)':(nr<-0.05?'var(--red)':'var(--muted)');
+    }
+    el.crewAmt.textContent=state.crew+' / '+crewCap();
+    el.crewRt.textContent='idle '+idleCrew();
+    el.cycleAmt.textContent=state.cycle;
+    el.cycleRt.textContent=Math.max(0,Math.ceil(CYCLE_LEN-state.cycleTimer))+'s to next';
+
+    var lp=Math.round(state.life);
+    el.lifePct.textContent=lp+'%';
+    el.lifeFill.style.width=lp+'%';
+    var col = state.life>60?'linear-gradient(90deg,#2dd4bf,#86efac)' : state.life>30?'linear-gradient(90deg,#f59e0b,#fbbf24)':'linear-gradient(90deg,#ef4444,#f87171)';
+    el.lifeFill.style.background=col;
+    el.burnLab.textContent='fuel burn '+fuelBurn().toFixed(1)+'/s'+(state.fuelOut?' · ⚠️ no fuel':'');
+    el.odBtn.className='btn'+(state.overdrive?' on':'');
+
+    for(var m=0;m<ORDER.length;m++){ var key=ORDER[m], cfg=MOD[key], E=el.mod[key], mod=state.modules[key];
+      // level badge
+      if(cfg.kind==='prod' && mod.level<=0) E.level.textContent = drillLocked()?'🔒':'—';
+      else E.level.textContent='L'+mod.level;
+      // effect
+      var eff='';
+      if(cfg.kind==='reactor') eff='Life-support core · burns <b>⛽'+fuelBurn().toFixed(1)+'/s</b> · goal <b>L5</b>';
+      else if(cfg.kind==='prod'){
+        if(mod.level<=0) eff = drillLocked()? 'Locked — needs Reactor L2' : 'Not built yet';
+        else eff='Output <b>'+rateStr(moduleOutput(key))+'</b> '+MOD[key].res;
+      }
+      else if(cfg.kind==='galley') eff='Uses <b>🥫'+rationNeed().toFixed(1)+'/s</b> to feed '+state.crew+' crew';
+      else if(cfg.kind==='habitat') eff='Crew capacity <b>'+crewCap()+'</b>';
+      else if(cfg.kind==='cargo') eff='Storage cap <b>'+fmt(cap('scrap'))+'</b>';
+      E.effect.innerHTML=eff;
+      // workers
+      if(E.wrow){
+        if(mod.level<=0){ E.wrow.style.display='none'; }
+        else { E.wrow.style.display=''; E.workers.textContent=mod.workers+' / '+maxWorkers(key); }
+      }
+      // upgrade button
+      if(key==='drill' && drillLocked()){ E.up.textContent='🔒 Reactor L2 required'; E.up.disabled=true; }
+      else {
+        var c=upgradeCost(key), can=affordable(c)&&!state.over;
+        var verb=(cfg.kind==='prod'&&mod.level<=0)?'Build':'Upgrade → L'+(mod.level+1);
+        E.up.innerHTML=verb+' · '+costStr(c);
+        E.up.disabled=!can;
+      }
+    }
+
+    for(var rk in RESEARCH){ var B=el.rsch[rk], owned=state.research[rk];
+      B.className='btn rbtn'+(owned?' owned':'');
+      B.disabled=owned || !affordable(RESEARCH[rk].cost) || state.over;
+    }
+
+    // log (show newest first; first line highlighted via CSS)
+    var lh=''; for(var L=0;L<Math.min(state.log.length,14);L++){ lh+='<div>'+state.log[L]+'</div>'; }
+    el.logBox.innerHTML=lh;
+
+    el.winBadge.style.display=state.won?'inline-block':'none';
+    if(state.over){ el.ovTitle.textContent='Life support lost';
+      el.ovText.textContent='Your colony survived to Cycle '+state.cycle+' and Reactor L'+state.modules.reactor.level+'. The dark reclaims the station.';
+      el.overlay.style.display='flex'; }
+    else el.overlay.style.display='none';
+  }
+
+  // ---------------- loop ----------------
+  var last=null, saveTimer=0;
+  function frame(t){
+    if(last==null) last=t;
+    var dt=(t-last)/1000; last=t;
+    if(dt>0.5) dt=0.5;              // clamp big gaps (background tab) so nothing is simulated in bulk
+    if(!state.over) sim(dt);
+    render();
+    requestAnimationFrame(frame);
+  }
+  document.addEventListener('visibilitychange', function(){ if(!document.hidden) last=null; });
+
+  // ---------------- boot ----------------
+  if(load()){ offlineProgress(); } else { log('🚀 A new colony flickers to life. Keep the reactor burning.'); }
+  buildUI();
+  render();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
