@@ -189,7 +189,10 @@
   // ---------------- loop ----------------
   function frame(t){
     if(last==null) last=t;
-    const dt=t-last; last=t;
+    let dt=t-last; last=t;
+    // A backgrounded/inactive tab pauses rAF while the clock keeps running.
+    // Don't replay that whole gap as a burst of steps (it caused instant game-overs).
+    if(dt>200) dt=0;
     if(state==='play' && !paused){
       acc+=dt;
       while(acc>=tickMs){ acc-=tickMs; step(); if(state!=='play') break; }
@@ -231,6 +234,9 @@
     if(!moved && Date.now()-tst<300) primary();
   },{passive:true});
   canvas.addEventListener('mousedown',function(){ if(state!=='play') primary(); });
+
+  // Returning to the tab: start timing fresh and drop any banked time so nothing is simulated in bulk.
+  document.addEventListener('visibilitychange',function(){ if(!document.hidden){ last=null; acc=0; } });
 
   // boot
   reset();
