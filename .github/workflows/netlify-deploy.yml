@@ -1,0 +1,36 @@
+name: Deploy to Netlify
+
+# Auto-publishes the static site/ folder to the Netlify production site
+# whenever site content lands on the production branch. Requires one repo
+# secret: NETLIFY_AUTH_TOKEN (a Netlify personal access token).
+
+on:
+  push:
+    branches:
+      - claude/zealous-newton-1uit2
+    paths:
+      - 'site/**'
+      - 'netlify.toml'
+      - '.github/workflows/netlify-deploy.yml'
+  workflow_dispatch: {}
+
+concurrency:
+  group: netlify-prod-deploy
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Deploy site/ to Netlify (production)
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+          NETLIFY_SITE_ID: 6529e6ea-84a3-4509-a6fe-4c569348e028
+        run: |
+          npx --yes netlify-cli@latest deploy \
+            --prod \
+            --dir=site \
+            --message "Auto-deploy ${GITHUB_SHA::7} from ${GITHUB_REF_NAME}"
