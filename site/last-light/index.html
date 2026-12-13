@@ -46,6 +46,19 @@
   .chip .amt{font-weight:800;font-size:15px}
   .chip .rt{font-size:11px;color:var(--muted)}
 
+  .adbanner{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:rgba(167,139,250,.12);
+            border:1px solid var(--violet);border-radius:12px;padding:8px 12px;margin-bottom:12px;font-size:13px}
+  .adbanner .btn{padding:6px 10px;font-size:12px}
+  .adbanner .ad{color:var(--violet);font-weight:800}
+
+  .roster{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:-2px 0 12px}
+  .pz{font-size:12px;font-weight:700;padding:3px 9px;border-radius:999px;border:1px solid var(--line);background:var(--panel2)}
+  .pz-recruit{color:var(--muted)}
+  .pz-engineer{color:var(--amber);border-color:rgba(255,180,84,.45)}
+  .pz-gunner{color:var(--red);border-color:rgba(248,113,113,.45)}
+  .pz-medic{color:var(--green);border-color:rgba(134,239,172,.45)}
+  .pzbtn{padding:4px 10px;font-size:12px;margin-left:auto}
+
   .life{display:flex;align-items:center;gap:12px;background:var(--panel);border:1px solid var(--line);
         border-radius:14px;padding:12px 14px;margin-bottom:12px}
   .gauge{flex:1;height:16px;background:#0a1222;border:1px solid var(--line);border-radius:999px;overflow:hidden}
@@ -60,6 +73,7 @@
   .btn:hover:not(:disabled){border-color:var(--cyan)}
   .btn:disabled{opacity:.45;cursor:not-allowed}
   .btn.on{background:rgba(255,180,84,.18);border-color:var(--amber);color:var(--amber)}
+  .btn.ad{border-color:rgba(167,139,250,.5);color:var(--violet)}
 
   .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px}
   .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px}
@@ -90,6 +104,12 @@
   .rbtn.owned{border-color:var(--green);color:var(--green)}
   .rbtn.owned .rc{color:var(--green)}
 
+  .crises{margin-bottom:4px}
+  .cgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
+  .ccard{background:var(--panel);border:1px solid var(--red);border-radius:12px;padding:10px;
+         box-shadow:0 0 18px rgba(248,113,113,.12) inset}
+  .ccard .up{margin-top:8px}
+
   .log{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:10px 12px;
        height:118px;overflow:auto;font-size:12.5px;line-height:1.7;color:var(--muted)}
   .log div:first-child{color:var(--ink)}
@@ -100,9 +120,14 @@
 
   .overlay{position:fixed;inset:0;z-index:20;display:none;align-items:center;justify-content:center;
            background:rgba(5,8,16,.86);backdrop-filter:blur(3px);padding:20px;text-align:center}
-  .overlay .box{max-width:420px}
+  .overlay .box{max-width:440px}
   .overlay h3{font-size:30px;margin:0 0 10px;color:var(--red)}
+  .overlay.win h3{color:var(--cyan)}
+  .overlay.event h3{color:var(--violet);font-size:24px}
   .overlay p{color:var(--muted);line-height:1.6}
+  .evbtn{display:block;width:100%;margin:8px 0;text-align:left}
+  .evbtn b{color:var(--ink)}
+  .evbtn .d{font-size:11px;color:var(--muted)}
 </style>
 </head>
 <body>
@@ -115,6 +140,7 @@
   <div id="app"></div>
   <footer>
     <button class="btn" data-action="save">💾 Save</button>
+    <button class="btn" id="prestigeBtn" data-action="prestige" style="display:none">🧬 Prestige</button>
     <button class="btn" data-action="reset">↺ Reset</button>
     <span class="note">Autosaves locally. Original prototype inspired by the survival-colony-builder genre — not affiliated with any existing game.</span>
     <a href="../">← back to Chocobos &amp; Chickabos</a>
@@ -124,7 +150,14 @@
 <div class="overlay" id="overlay"><div class="box">
   <h3 id="ovTitle">Life support lost</h3>
   <p id="ovText"></p>
-  <p><button class="btn" data-action="reset">↺ Start a new colony</button></p>
+  <p id="ovActions"></p>
+</div></div>
+
+<div class="overlay event" id="eventModal"><div class="box">
+  <div style="font-size:34px" id="evIcon">📡</div>
+  <h3 id="evTitle"></h3>
+  <p id="evText"></p>
+  <div id="evChoices"></div>
 </div></div>
 
 <script>
@@ -164,41 +197,107 @@
     nanotools:{name:'Nanotools',         icon:'🔧', desc:'+15% all output',   cost:{scrap:200,crystals:20}},
     targeting:{name:'Targeting AI',      icon:'🎯', desc:'+25% Defense Power', cost:{scrap:160,crystals:14}}
   };
+  // crew roles
+  var ROLES={
+    recruit: {ic:'🧑‍🚀', nm:'Recruit'},
+    engineer:{ic:'🔧', nm:'Engineer'},
+    gunner:  {ic:'🎯', nm:'Gunner'},
+    medic:   {ic:'⚕️', nm:'Medic'}
+  };
+  var NAMES=['Rook','Vega','Juno','Cass','Pike','Nova','Flint','Orin','Wren','Bast','Lux','Kade',
+             'Sol','Remy','Tycho','Mira','Dax','Echo','Zara','Finn','Ada','Bo','Cole','Isa'];
+  // damage-control crisis types
+  var CRISIS={
+    fire:       {ic:'🔥', nm:'Fire',        desc:'burning rations & life support'},
+    breach:     {ic:'🕳️', nm:'Hull Breach', desc:'venting hull & fuel'},
+    malfunction:{ic:'⚙️', nm:'Malfunction',  desc:'a module is offline'}
+  };
+
   var CYCLE_LEN=25;                 // seconds per cycle
-  var SAVE_KEY='lastLightSave_v1';
+  var SAVE_KEY='lastLightSave_v2';
+  var META_KEY='lastLightMeta_v1';  // persistent prestige meta (survives reset/prestige)
   var RAID_FIRST=70;                // seconds until the first raid (~cycle 3)
   var RAID_WARN=20;                 // seconds of advance warning before a raid hits
+  var WAVE_TARGET=10;               // survive this many raider waves to win (defender path)
+
+  // ---------------- id / name / roster helpers ----------------
+  var _uid=0;
+  function uid(){ return 'c'+(++_uid)+'_'+Math.floor(Math.random()*1e6); }
+  function makeRoster(roles){
+    var used={}, out=[];
+    for(var i=0;i<roles.length;i++){
+      var pool=[]; for(var j=0;j<NAMES.length;j++){ if(!used[NAMES[j]]) pool.push(NAMES[j]); }
+      if(!pool.length) pool=NAMES.slice();
+      var nm=pool[Math.floor(Math.random()*pool.length)]; used[nm]=1;
+      out.push({id:uid(), name:nm, role:ROLES[roles[i]]?roles[i]:'recruit'});
+    }
+    return out;
+  }
+  function pickName(){
+    var used={}; if(state&&state.crew) for(var i=0;i<state.crew.length;i++) used[state.crew[i].name]=1;
+    var pool=[]; for(var j=0;j<NAMES.length;j++){ if(!used[NAMES[j]]) pool.push(NAMES[j]); }
+    if(!pool.length) pool=NAMES.slice();
+    return pool[Math.floor(Math.random()*pool.length)];
+  }
+
+  // ---------------- prestige meta ----------------
+  function loadMeta(){
+    var m=null; try{ m=JSON.parse(localStorage.getItem(META_KEY)); }catch(e){}
+    if(!m||typeof m!=='object') m={};
+    return {legacy:Math.max(0,m.legacy|0), ngPlus:Math.max(0,m.ngPlus|0)};
+  }
+  function saveMeta(){ try{ localStorage.setItem(META_KEY, JSON.stringify({legacy:meta.legacy,ngPlus:meta.ngPlus})); }catch(e){} }
+  var meta=loadMeta();
 
   // ---------------- state ----------------
   function defaultState(){
     return {
-      res:{scrap:60, rations:50, fuel:85, crystals:0},
+      res:{scrap:60 + meta.legacy*2, rations:50, fuel:85, crystals:0},
       modules:{
         reactor:{level:1,workers:0}, salvage:{level:1,workers:0}, hydroponics:{level:1,workers:0},
         extractor:{level:1,workers:0}, drill:{level:0,workers:0}, galley:{level:1,workers:0},
         habitat:{level:1,workers:0}, cargo:{level:1,workers:0}, turret:{level:0,workers:0}
       },
       research:{drills:false,shielding:false,recyclers:false,habitats:false,nanotools:false,targeting:false},
-      crew:4, life:100, health:100, growth:0, overdrive:false,
-      hull:100, raidIn:RAID_FIRST, raidStrength:0, raidWarned:false, inRaid:0, raidNum:0,
-      cycle:1, cycleTimer:0, fuelOut:false, won:false, over:false,
+      crew:makeRoster(['engineer','recruit','recruit','recruit']),
+      life:100, health:100, growth:0, overdrive:false,
+      hull:100, raidIn:RAID_FIRST, raidStrength:0, raidWarned:false, inRaid:0, raidNum:0, reinforce:0,
+      crises:[], event:null,
+      cycle:1, cycleTimer:0, fuelOut:false, won:false, winPending:false, revived:false, over:false,
+      legacy:meta.legacy, ngPlus:meta.ngPlus,
       log:[], lastSave:Date.now()
     };
   }
   var state=defaultState();
+  var offlineBonus=0;   // transient: scrap gained offline, for the "double haul" ad hook
 
-  // ---------------- helpers ----------------
+  // ---------------- crew helpers ----------------
+  function crewCount(){ return state.crew.length; }
+  function roleCount(r){ var n=0; for(var i=0;i<state.crew.length;i++){ if(state.crew[i].role===r) n++; } return n; }
+  function hasRecruit(){ for(var i=0;i<state.crew.length;i++){ if(state.crew[i].role==='recruit') return true; } return false; }
+  function addCrew(role){ var c={id:uid(),name:pickName(),role:ROLES[role]?role:'recruit'}; state.crew.push(c); return c; }
+  function removeCrew(){ return state.crew.pop()||null; }
+
+  // ---------------- production / economy helpers ----------------
   function lifeFactor(){ return state.life>=100?1:(0.3+0.7*state.life/100); }
+  function engMult(){ return 1 + Math.min(0.40, 0.08*roleCount('engineer')); }
+  function legacyMult(){ return 1 + state.legacy*0.015; }
   function prodMult(key){
     var m=1;
     if(key==='salvage' && state.research.drills) m*=1.25;
     if(state.research.nanotools) m*=1.15;
     return m;
   }
+  function isMalfunctioning(key){
+    for(var i=0;i<state.crises.length;i++){ var c=state.crises[i];
+      if(c.type==='malfunction' && c.module===key && !c.assigned) return true; }
+    return false;
+  }
   function moduleOutput(key){
     var m=state.modules[key], cfg=MOD[key];
     if(cfg.kind!=='prod' || m.level<=0) return 0;
-    return cfg.base * m.level * (1 + 0.5*m.workers) * lifeFactor() * prodMult(key);
+    if(isMalfunctioning(key)) return 0;
+    return cfg.base * m.level * (1 + 0.5*m.workers) * lifeFactor() * prodMult(key) * engMult() * legacyMult();
   }
   function fuelBurn(){
     var r=state.modules.reactor;
@@ -206,27 +305,29 @@
     if(state.research.shielding) b*=0.75;
     return b;
   }
-  function rationNeed(){ return 0.05*state.crew*(state.research.recyclers?0.75:1); }
+  function rationNeed(){ return 0.05*crewCount()*(state.research.recyclers?0.75:1); }
   function crewCap(){ return 3 + state.modules.habitat.level*2 + (state.research.habitats?3:0); }
   function cap(res){
     var base=250 + state.modules.cargo.level*220 + state.modules.reactor.level*80;
     return res==='crystals'? Math.round(base*0.5) : base;
   }
   function assignedCrew(){ var a=0; for(var i=0;i<ASSIGN.length;i++) a+=state.modules[ASSIGN[i]].workers; return a; }
-  function idleCrew(){ return state.crew - assignedCrew(); }
+  function crisisCrew(){ var n=0; for(var i=0;i<state.crises.length;i++){ if(state.crises[i].assigned) n++; } return n; }
+  function idleCrew(){ return crewCount() - assignedCrew() - crisisCrew(); }
   function maxWorkers(key){ return 1 + state.modules[key].level; }
   function defensePower(){
     var t=state.modules.turret; if(t.level<=0) return 0;
-    return MOD.turret.base * t.level * (1 + 0.6*t.workers) * (state.research.targeting?1.25:1);
+    return MOD.turret.base * t.level * (1 + 0.6*t.workers) * (state.research.targeting?1.25:1) * (1 + 0.10*roleCount('gunner'));
   }
   function hullMax(){ return 100 + state.modules.turret.level*25; }
 
+  function ngCost(){ return 1 + 0.15*state.ngPlus; }
   function upgradeCost(key){
-    var L=state.modules[key].level;
+    var L=state.modules[key].level, mult=ngCost();
     if(key==='reactor'){
-      return { scrap:Math.round(40*Math.pow(1.7,L)), crystals: L<2?0:Math.round(8*Math.pow(1.5,L-1)) };
+      return { scrap:Math.round(40*Math.pow(1.7,L)*mult), crystals: L<2?0:Math.round(8*Math.pow(1.5,L-1)*mult) };
     }
-    var b=COST_BASE[key], g=Math.pow(1.55,L), o={};
+    var b=COST_BASE[key], g=Math.pow(1.55,L)*mult, o={};
     for(var r in b) o[r]=Math.round(b[r]*g);
     return o;
   }
@@ -239,6 +340,10 @@
     state.res.fuel-=(c.fuel||0); state.res.crystals-=(c.crystals||0);
   }
   function drillLocked(){ return state.modules.drill.level===0 && state.modules.reactor.level<2; }
+  function randomProdModule(){
+    var built=[]; for(var i=0;i<PROD.length;i++){ if(state.modules[PROD[i]].level>0) built.push(PROD[i]); }
+    return built.length? built[Math.floor(Math.random()*built.length)] : 'salvage';
+  }
 
   function grossProd(res){ var s=0; for(var i=0;i<PROD.length;i++){ if(MOD[PROD[i]].res===res) s+=moduleOutput(PROD[i]); } return s; }
   function netRate(res){ var n=grossProd(res); if(res==='fuel') n-=fuelBurn(); if(res==='rations') n-=rationNeed(); return n; }
@@ -276,10 +381,10 @@
     else if(d<0 && m.workers>0) m.workers--;
   }
   function trimWorkers(){
-    // keep assigned <= crew after a loss
-    for(var i=ASSIGN.length-1;i>=0 && assignedCrew()>state.crew;i--){
+    // keep assigned <= available crew after a loss
+    for(var i=ASSIGN.length-1;i>=0 && assignedCrew()>crewCount();i--){
       var m=state.modules[ASSIGN[i]];
-      while(m.workers>0 && assignedCrew()>state.crew) m.workers--;
+      while(m.workers>0 && assignedCrew()>crewCount()) m.workers--;
     }
   }
   function buyResearch(key){
@@ -291,7 +396,18 @@
   }
   function toggleOverdrive(){ if(state.over) return; state.overdrive=!state.overdrive;
     log(state.overdrive?'🔥 Reactor overdrive ON — more heat, more burn.':'Reactor overdrive off.'); }
-  function gameOver(){ state.over=true; state.overdrive=false; log('💀 Life support failed. The colony goes dark.'); save(); }
+  function promote(){
+    if(state.over) return;
+    var rec=null; for(var i=0;i<state.crew.length;i++){ if(state.crew[i].role==='recruit'){ rec=state.crew[i]; break; } }
+    if(!rec) return;
+    var cost={scrap:30,rations:15};
+    if(!affordable(cost)) return;
+    var roles=['engineer','gunner','medic'];
+    roles.sort(function(a,b){ return roleCount(a)-roleCount(b); });
+    var role=roles[0];
+    pay(cost); rec.role=role;
+    log('🎓 '+rec.name+' trained as a '+ROLES[role].nm+'.');
+  }
   function repairHull(){
     if(state.over) return;
     var missing=hullMax()-state.hull; if(missing<0.5) return;
@@ -299,40 +415,192 @@
     if(!affordable(cost)) return;
     pay(cost); state.hull=hullMax(); log('🔧 Hull fully repaired.');
   }
+  function reinforce(){ // AD-HOOK: a rewarded ad would gate this temporary defense boost
+    if(state.over || state.reinforce || !state.raidWarned) return;
+    state.reinforce=1.6;
+    log('📺 Reinforcements standing by — +60% defense for the next raid.');
+  }
+  function doubleHaul(){ // AD-HOOK: a rewarded ad would gate doubling the offline haul
+    if(offlineBonus<=0) return;
+    state.res.scrap=Math.min(cap('scrap'), state.res.scrap+offlineBonus);
+    log('📺 Offline haul doubled (+'+offlineBonus+' scrap).');
+    offlineBonus=0;
+  }
+  function revive(){ // AD-HOOK: a rewarded ad would gate a one-time revive
+    if(!state.over || state.revived) return;
+    state.revived=true; state.over=false;
+    if(crewCount()<=0) state.crew=makeRoster(['recruit','recruit']);
+    state.life=Math.max(state.life,60); state.health=Math.max(state.health,60);
+    state.hull=Math.max(state.hull,Math.round(hullMax()*0.5));
+    state.res.fuel=Math.max(state.res.fuel,30); state.crises=[]; state.event=null;
+    log('📺 Emergency stasis revival — the colony gets one more chance.');
+  }
+  function gameOver(){ state.over=true; state.overdrive=false; state.event=null; log('💀 Life support failed. The colony goes dark.'); save(); }
+
+  function legacyGain(){ return Math.floor(state.cycle/2) + state.modules.reactor.level + state.raidNum; }
+  function prestige(){
+    if(!state.won) return;
+    meta.legacy=(meta.legacy|0)+legacyGain();
+    meta.ngPlus=(meta.ngPlus|0)+1;
+    saveMeta();
+    try{ localStorage.removeItem(SAVE_KEY); }catch(e){}
+    var ng=meta.ngPlus, lg=meta.legacy;
+    state=defaultState();
+    offlineBonus=0;
+    log('🧬 Evacuated. Colony #'+(ng+1)+' carries the legacy of the last — Legacy '+lg+', NG+'+ng+'.');
+    render();
+  }
+
+  // ---------------- crises (damage control) ----------------
+  function spawnCrisis(type, module){
+    if(!CRISIS[type] || state.crises.length>=4) return;
+    state.crises.push({id:uid(), type:type, module:(module&&MOD[module])?module:null, sev:1, age:0, assigned:false, handle:0});
+    var C=CRISIS[type];
+    log('🚨 '+C.ic+' '+C.nm+(module?(' in '+MOD[module].name):'')+' — dispatch crew!');
+  }
+  function dispatch(id){
+    if(state.over) return;
+    var c=null; for(var i=0;i<state.crises.length;i++){ if(state.crises[i].id===id){ c=state.crises[i]; break; } }
+    if(!c || c.assigned) return;
+    if(idleCrew()<=0) return;
+    var cost={scrap:6+4*c.sev};
+    if(!affordable(cost)) return;
+    pay(cost);
+    c.assigned=true;
+    c.handle=6/(1+0.5*roleCount('engineer'));   // engineers resolve faster
+    log('🧯 Crew dispatched to the '+CRISIS[c.type].nm+'.');
+  }
+  function applyCrisisDrain(c, dt){
+    var s=c.sev;
+    if(c.type==='fire'){ state.res.rations=Math.max(0,state.res.rations-0.5*s*dt); state.life=Math.max(0,state.life-0.7*s*dt); }
+    else if(c.type==='breach'){ state.hull=Math.max(0,state.hull-1.0*s*dt); state.res.fuel=Math.max(0,state.res.fuel-0.4*s*dt); }
+  }
+  function simCrises(dt){
+    for(var i=state.crises.length-1;i>=0;i--){
+      var c=state.crises[i];
+      applyCrisisDrain(c, (c.assigned?0.3:1)*dt);
+      if(c.assigned){
+        c.handle-=dt;
+        if(c.handle<=0){ state.crises.splice(i,1); log('✅ '+CRISIS[c.type].nm+' resolved by the crew.'); }
+      } else {
+        c.age+=dt;
+        if(c.age>=16){
+          c.age=0;
+          if(c.sev<3){ c.sev++; log('⚠️ '+CRISIS[c.type].nm+' is spreading (severity '+c.sev+').'); }
+          else if(crewCount()>1 && Math.random() > (0.4+0.2*roleCount('medic'))){
+            var lost=removeCrew(); trimWorkers();
+            if(lost) log('☠️ '+lost.name+' ('+ROLES[lost.role].nm+') lost to the '+CRISIS[c.type].nm+'.');
+            if(crewCount()<=0){ gameOver(); return; }
+          }
+        }
+      }
+    }
+  }
+
+  // ---------------- branching events ----------------
+  var EVENTS=[
+    {id:'derelict', ic:'🛸', title:'Derelict freighter',
+     text:'A silent freighter drifts across your scopes — hull scarred, cargo bays sealed but intact.',
+     choices:[
+       {label:'Board it', desc:'Big scrap haul, but may spark a fire or draw raiders', apply:function(){
+         var g=Math.round(40+10*state.cycle); state.res.scrap=Math.min(cap('scrap'),state.res.scrap+g);
+         log('🛸 Boarded the freighter (+'+g+' scrap).');
+         if(Math.random()<0.5){ spawnCrisis('fire'); }
+         else { state.raidIn=Math.min(state.raidIn, RAID_WARN-2); state.raidWarned=false; log('📡 The boarding drew attention — raiders closing in.'); }
+       }},
+       {label:'Strip the hull', desc:'A small, safe scrap gain', apply:function(){
+         var g=Math.round(14+3*state.cycle); state.res.scrap=Math.min(cap('scrap'),state.res.scrap+g);
+         log('🛸 Stripped the outer hull safely (+'+g+' scrap).');
+       }}
+     ]},
+    {id:'distress', ic:'📡', title:'Distress beacon',
+     text:'A faint distress call pings from a nearby wreck — survivors still aboard.',
+     choices:[
+       {label:'Mount a rescue', desc:'Gain a crew member, costs 15 rations', apply:function(){
+         if(state.res.rations>=15){ state.res.rations-=15; var c=addCrew(Math.random()<0.4?'medic':'recruit');
+           log('📡 Rescued '+c.name+' ('+ROLES[c.role].nm+').'); }
+         else log('📡 Not enough rations to mount a rescue — the signal fades.');
+       }},
+       {label:'Hold position', desc:'Risk nothing', apply:function(){ log('📡 You let the signal fade into static.'); }}
+     ]},
+    {id:'cache', ic:'🗝️', title:'Sealed cache',
+     text:'An alien cache floats intact nearby — sealed tight, humming with contained energy.',
+     choices:[
+       {label:'Force it open', desc:'Crystals — or it detonates into a breach', apply:function(){
+         if(Math.random()<0.6){ var g=Math.round(8+state.cycle); state.res.crystals=Math.min(cap('crystals'),state.res.crystals+g);
+           log('🗝️ The cache cracked open (+'+g+' crystals).'); }
+         else { spawnCrisis('breach'); log('🗝️ The cache detonated — hull breached!'); }
+       }},
+       {label:'Leave it drifting', desc:'No risk, no reward', apply:function(){ log('🗝️ You leave the cache to the dark.'); }}
+     ]},
+    {id:'defector', ic:'🧑‍🔧', title:'Lone defector',
+     text:'A raider defector hails you on a private band, offering their skills for safe harbor.',
+     choices:[
+       {label:'Take them in', desc:'Gain a Gunner or Engineer, costs 25 scrap', apply:function(){
+         if(state.res.scrap>=25){ state.res.scrap-=25; var role=Math.random()<0.5?'gunner':'engineer'; var c=addCrew(role);
+           log('🧑‍🔧 '+c.name+' joins the colony as a '+ROLES[role].nm+'.'); }
+         else log('🧑‍🔧 You can’t spare the scrap — the defector drifts on.');
+       }},
+       {label:'Turn them away', desc:'Trust no one', apply:function(){ log('🧑‍🔧 You wave the defector off into the black.'); }}
+     ]},
+    {id:'surge', ic:'⚡', title:'Reactor surge',
+     text:'The reactor spikes hard — you can vent the excess now, or ride the wave for a boost.',
+     choices:[
+       {label:'Vent the surge', desc:'Lose some fuel, stay safe', apply:function(){
+         var d=Math.round(8+2*state.cycle); state.res.fuel=Math.max(0,state.res.fuel-d); log('⚡ Vented the surge (−'+d+' fuel).');
+       }},
+       {label:'Ride the surge', desc:'+Life support now, risk a malfunction', apply:function(){
+         state.life=Math.min(100,state.life+15); log('⚡ Rode the surge — life support bumped +15%.');
+         if(Math.random()<0.45) spawnCrisis('malfunction', randomProdModule());
+       }}
+     ]}
+  ];
+  function pickEvent(){ state.event={i:Math.floor(Math.random()*EVENTS.length)}; }
+  function choose(ci){
+    if(!state.event) return;
+    var ev=EVENTS[state.event.i]; if(!ev) { state.event=null; return; }
+    var ch=ev.choices[ci]; if(!ch) return;
+    ch.apply();
+    state.event=null;
+  }
+  function maybeEvent(){
+    if(!state.event && !state.over && Math.random()<0.55){ pickEvent(); return; }
+    var r=Math.random();
+    if(r<0.3){ var d=Math.round(8+2*state.cycle); state.res.fuel=Math.max(0,state.res.fuel-d);
+      log('🌞 A solar flare grazes the colony (−'+d+' fuel).'); }
+    else if(r<0.6){ var g=Math.round(14+6*state.cycle); state.res.scrap=Math.min(cap('scrap'),state.res.scrap+g);
+      log('🛰️ Debris salvage drifted in (+'+g+' scrap).'); }
+  }
+
+  // ---------------- raids ----------------
   function resolveRaid(){
-    var str=state.raidStrength, def=defensePower();
+    var str=state.raidStrength, def=defensePower()*(state.reinforce||1);
     state.inRaid=2.5;                         // brief red-alert window after impact
     if(def>=str){
       var loot=Math.round(10+6*state.raidNum);
       state.res.scrap=Math.min(cap('scrap'),state.res.scrap+loot);
       log('🛡️ Raid repelled by the Defense Grid! Salvaged wreckage (+'+loot+' scrap).');
+      if(Math.random()<0.25) spawnCrisis('fire');   // even a win can start a fire
     } else {
       var over=str-def; state.hull-=over;
       if(state.hull>0){
         log('💥 Raiders broke through the guns — hull down to '+Math.round(state.hull/hullMax()*100)+'%.');
+        if(Math.random()<0.4) spawnCrisis('fire');
       } else {
         var breach=-state.hull; state.hull=0;
         state.res.scrap=Math.max(0,state.res.scrap-Math.round(breach*2));
         state.res.crystals=Math.max(0,state.res.crystals-Math.round(breach*0.4));
         log('🚨 HULL BREACHED — raiders plundered the colony!');
-        var kills=Math.min(state.crew, 1+Math.floor(breach/18));
-        for(var i=0;i<kills;i++){ if(state.crew>0) state.crew--; }
+        var kills=Math.min(crewCount(), 1+Math.floor(breach/18)), names=[];
+        for(var i=0;i<kills;i++){ var l=removeCrew(); if(l) names.push(l.name); }
         trimWorkers();
-        if(kills>0) log('☠️ Lost '+kills+' crew to the raiders.');
-        if(state.crew<=0){ state.crew=0; state.overdrive=false; state.over=true; log('💀 The colony is overrun. The last light goes out.'); save(); return; }
+        if(kills>0) log('☠️ Lost '+names.join(', ')+' to the raiders.');
+        spawnCrisis('breach');
+        if(crewCount()<=0){ state.overdrive=false; state.over=true; state.event=null; log('💀 The colony is overrun. The last light goes out.'); save(); return; }
       }
     }
-    state.raidNum++; state.raidStrength=0; state.raidWarned=false;
+    state.raidNum++; state.raidStrength=0; state.raidWarned=false; state.reinforce=0;
     state.raidIn=Math.max(40, 80 - state.cycle*2) + Math.random()*15;
-  }
-
-  function maybeEvent(){
-    var r=Math.random();
-    if(r<0.22){ var d=Math.round(10+3*state.cycle); state.res.fuel=Math.max(0,state.res.fuel-d);
-      log('🌞 Solar storm — fuel reserves strained (−'+d+' fuel).'); }
-    else if(r<0.40){ var g=Math.round(18+8*state.cycle); state.res.scrap=Math.min(cap('scrap'),state.res.scrap+g);
-      log('🛰️ Salvage drifted in (+'+g+' scrap).'); }
-    else if(r<0.52 && state.crew<crewCap()){ state.crew++; log('🧑‍🚀 Castaway rescued (+1 crew).'); }
   }
 
   // ---------------- simulation ----------------
@@ -356,37 +624,43 @@
     // rations -> fed
     var need=rationNeed()*dt, fed;
     if(state.res.rations>=need){ state.res.rations-=need; fed=true; } else { state.res.rations=0; fed=false; }
-    // crew health
-    if(state.life<25 || !fed) state.health=Math.max(0, state.health - (state.life<25?10:6)*dt);
-    else state.health=Math.min(100, state.health+8*dt);
-    if(state.health<=0 && state.crew>0){
-      state.crew--; state.health=35; trimWorkers();
-      log('☠️ Lost a crew member'+(state.life<25?' to the cold':' to hunger')+'.');
-      if(state.crew<=0){ state.crew=0; gameOver(); return; }
+    // crew health (medics soften the damage)
+    var mediMit=1 - Math.min(0.5, 0.12*roleCount('medic'));
+    if(state.life<25 || !fed) state.health=Math.max(0, state.health - (state.life<25?10:6)*mediMit*dt);
+    else state.health=Math.min(100, state.health + (8 + 1.5*roleCount('medic'))*dt);
+    if(state.health<=0 && crewCount()>0){
+      var lost=removeCrew(); state.health=35; trimWorkers();
+      log('☠️ '+(lost?lost.name+' ('+ROLES[lost.role].nm+')':'A crew member')+' lost to the '+(state.life<25?'cold':'hunger')+'.');
+      if(crewCount()<=0){ gameOver(); return; }
     }
     // crew growth
-    if(fed && state.life>60 && state.crew<crewCap()){
+    if(fed && state.life>60 && crewCount()<crewCap()){
       state.growth+=dt;
-      if(state.growth>=18){ state.growth=0; state.crew++; log('🧑‍🚀 A crew pod docked (+1).'); }
+      if(state.growth>=18){ state.growth=0; var c=addCrew('recruit'); log('🧑‍🚀 '+c.name+' docked — a new recruit joins.'); }
     } else state.growth=0;
     // cycles
     state.cycleTimer+=dt;
     if(state.cycleTimer>=CYCLE_LEN){ state.cycleTimer-=CYCLE_LEN; state.cycle++;
-      log('🪐 Cycle '+state.cycle+' — power demand rises.'); maybeEvent(); }
+      log('🪐 Cycle '+state.cycle+' — power demand rises.'); maybeEvent();
+      if(state.overdrive && Math.random()<0.22) spawnCrisis('malfunction', randomProdModule()); }
+    // crises
+    simCrises(dt); if(state.over) return;
     // raids / defense
     if(state.inRaid>0) state.inRaid=Math.max(0,state.inRaid-dt);
     state.raidIn-=dt;
     if(!state.raidWarned && state.raidIn<=RAID_WARN){
       state.raidWarned=true;
-      state.raidStrength=Math.round(12*(1+0.35*state.raidNum)+2.5*state.cycle);
+      state.raidStrength=Math.round((12*(1+0.35*state.raidNum)+2.5*state.cycle)*(1+0.15*state.ngPlus));
       log('⚠️ Raiders detected — incoming strength ~'+state.raidStrength+'. Ready the Defense Grid!');
     }
     if(state.raidIn<=0){ resolveRaid(); if(state.over) return; }
     if(state.inRaid<=0 && state.hull<hullMax())
       state.hull=Math.min(hullMax(), state.hull + (state.research.targeting?2.2:1.5)*dt);
-    // win
-    if(!state.won && state.modules.reactor.level>=5){ state.won=true;
-      log('🎉 Reactor Level 5 reached — the colony endures!'); }
+    // win — dual path: reach Reactor L5 OR survive WAVE_TARGET raider waves
+    if(!state.won && (state.modules.reactor.level>=5 || state.raidNum>=WAVE_TARGET)){
+      state.won=true; state.winPending=true;
+      log('🎉 Victory — '+(state.modules.reactor.level>=5?'the escape beacon is lit':'the raider waves are broken')+'! The colony endures.');
+    }
     // autosave
     saveTimer+=dt; if(saveTimer>=3){ saveTimer=0; save(); }
   }
@@ -397,27 +671,51 @@
     var s=null; try{ s=JSON.parse(localStorage.getItem(SAVE_KEY)); }catch(e){ s=null; }
     if(!s) return false;
     var def=defaultState();
-    ['life','crew','cycle','cycleTimer','overdrive','won','over','health','growth','fuelOut','lastSave','hull','raidIn','raidStrength','raidWarned','inRaid','raidNum'].forEach(function(k){
+    ['life','cycle','cycleTimer','overdrive','won','winPending','revived','over','health','growth','fuelOut',
+     'lastSave','hull','raidIn','raidStrength','raidWarned','inRaid','raidNum','reinforce','legacy','ngPlus'].forEach(function(k){
       if(s[k]!=null) state[k]=s[k];
     });
     if(s.res) for(var r in def.res){ if(typeof s.res[r]==='number') state.res[r]=s.res[r]; }
     if(s.modules) for(var k in def.modules){ if(s.modules[k]) state.modules[k]={level:(s.modules[k].level|0),workers:(s.modules[k].workers|0)}; }
     if(s.research) for(var k2 in def.research){ state.research[k2]=!!(s.research&&s.research[k2]); }
+    // crew: migrate a legacy numeric crew, or restore a roster
+    if(Array.isArray(s.crew)){
+      var cr=[]; for(var ci=0;ci<s.crew.length;ci++){ var c=s.crew[ci];
+        if(c&&typeof c==='object') cr.push({id:c.id||uid(), name:(''+(c.name||pickName())), role:ROLES[c.role]?c.role:'recruit'}); }
+      state.crew = cr.length? cr : makeRoster(['recruit']);
+    } else if(typeof s.crew==='number'){
+      var roles=[]; for(var cn=0;cn<Math.max(1,s.crew|0);cn++) roles.push('recruit'); state.crew=makeRoster(roles);
+    }
+    // crises
+    if(Array.isArray(s.crises)){
+      var cs=[]; for(var qi=0;qi<s.crises.length;qi++){ var q=s.crises[qi];
+        if(q&&CRISIS[q.type]) cs.push({id:q.id||uid(), type:q.type, module:(q.module&&MOD[q.module])?q.module:null,
+          sev:Math.min(3,Math.max(1,q.sev|0||1)), age:+q.age||0, assigned:!!q.assigned, handle:+q.handle||0}); }
+      state.crises=cs;
+    }
+    // pending event
+    if(s.event && typeof s.event.i==='number' && EVENTS[s.event.i]) state.event={i:s.event.i}; else state.event=null;
     if(Array.isArray(s.log)) state.log=s.log.slice(0,40);
+    // keep meta in sync with the restored run
+    meta.legacy=Math.max(meta.legacy, state.legacy|0); meta.ngPlus=Math.max(meta.ngPlus, state.ngPlus|0); saveMeta();
     return true;
   }
   function offlineProgress(){
-    var el=(Date.now()-(state.lastSave||Date.now()))/1000;
-    if(el>120) el=120;              // clamp: never simulate a huge gap at once
-    if(el<3 || state.over) return;
-    for(var i=0;i<PROD.length;i++){ var key=PROD[i],res=MOD[key].res;
-      state.res[res]=Math.min(cap(res), state.res[res]+moduleOutput(key)*el); }
-    log('🛰️ Welcome back — automation ran for '+Math.round(el)+'s while you were away.');
+    var elp=(Date.now()-(state.lastSave||Date.now()))/1000;
+    if(elp>120) elp=120;              // clamp: never simulate a huge gap at once
+    if(elp<3 || state.over) return;
+    var gainScrap=0;
+    for(var i=0;i<PROD.length;i++){ var key=PROD[i],res=MOD[key].res, g=moduleOutput(key)*elp;
+      if(res==='scrap') gainScrap+=g;
+      state.res[res]=Math.min(cap(res), state.res[res]+g); }
+    offlineBonus=Math.round(gainScrap);   // AD-HOOK: offer to double this
+    log('🛰️ Welcome back — automation ran for '+Math.round(elp)+'s while you were away.');
   }
 
   // ---------------- UI build ----------------
   var el={res:{},mod:{},rsch:{}};
   var app=document.getElementById('app');
+  var _sig={roster:'',crises:'',ev:'',ov:'',banner:''};
 
   function buildUI(){
     var html='';
@@ -435,7 +733,14 @@
     html+='<div class="chip"><span class="ic">🪐</span><span class="cv">'+
           '<span class="nm">Cycle</span><span class="amt" id="cycleAmt">1</span>'+
           '<span class="rt" id="cycleRt">—</span></span></div>';
+    html+='<div class="chip"><span class="ic">🧬</span><span class="cv">'+
+          '<span class="nm">Legacy</span><span class="amt" id="legacyAmt">0</span>'+
+          '<span class="rt" id="legacyRt">NG+0</span></span></div>';
     html+='</div>';
+    // offline / ad banner
+    html+='<div class="adbanner" id="adBanner" style="display:none"></div>';
+    // crew roster
+    html+='<div class="roster" id="roster"></div>';
     // life support
     html+='<div class="life"><span class="ic" style="font-size:22px">🔥</span>'+
           '<div style="flex:1"><div style="display:flex;justify-content:space-between;margin-bottom:5px">'+
@@ -449,7 +754,10 @@
           '<span class="lab">HULL INTEGRITY</span><span class="big" id="hullPct">100%</span></div>'+
           '<div class="gauge"><div id="hullFill"></div></div>'+
           '<div class="lab" id="threatLab" style="margin-top:5px">scanning…</div></div>'+
+          '<button class="btn ad" id="reinfBtn" data-action="reinforce" style="display:none">📺 Reinforce</button>'+
           '<button class="btn" id="repairBtn" data-action="repair">🔧 Repair</button></div>';
+    // crises panel (filled dynamically)
+    html+='<div class="crises" id="crisesPanel" style="display:none"></div>';
     // modules
     html+='<div class="grid">';
     for(var m=0;m<ORDER.length;m++){ var key=ORDER[m], cfg=MOD[key],
@@ -486,11 +794,14 @@
       el.res[k]={amt:app.querySelector('[data-r="'+k+'"]'), rt:app.querySelector('[data-rr="'+k+'"]')}; }
     el.crewAmt=document.getElementById('crewAmt'); el.crewRt=document.getElementById('crewRt');
     el.cycleAmt=document.getElementById('cycleAmt'); el.cycleRt=document.getElementById('cycleRt');
+    el.legacyAmt=document.getElementById('legacyAmt'); el.legacyRt=document.getElementById('legacyRt');
+    el.adBanner=document.getElementById('adBanner'); el.roster=document.getElementById('roster');
     el.lifePct=document.getElementById('lifePct'); el.lifeFill=document.getElementById('lifeFill');
     el.burnLab=document.getElementById('burnLab'); el.odBtn=document.getElementById('odBtn');
     el.hullPct=document.getElementById('hullPct'); el.hullFill=document.getElementById('hullFill');
     el.threatLab=document.getElementById('threatLab'); el.threatPanel=document.getElementById('threatPanel');
-    el.repairBtn=document.getElementById('repairBtn');
+    el.repairBtn=document.getElementById('repairBtn'); el.reinfBtn=document.getElementById('reinfBtn');
+    el.crisesPanel=document.getElementById('crisesPanel');
     el.logBox=document.getElementById('log');
     for(var b=0;b<ORDER.length;b++){ var mk=ORDER[b], card=app.querySelector('[data-mod="'+mk+'"]');
       el.mod[mk]={card:card, level:card.querySelector('[data-f=level]'), effect:card.querySelector('[data-f=effect]'),
@@ -499,12 +810,14 @@
     for(var rk2 in RESEARCH){ el.rsch[rk2]=app.querySelector('[data-rk="'+rk2+'"]'); }
 
     el.winBadge=document.getElementById('winBadge');
+    el.prestigeBtn=document.getElementById('prestigeBtn');
     el.overlay=document.getElementById('overlay');
-    el.ovTitle=document.getElementById('ovTitle'); el.ovText=document.getElementById('ovText');
+    el.ovTitle=document.getElementById('ovTitle'); el.ovText=document.getElementById('ovText'); el.ovActions=document.getElementById('ovActions');
+    el.eventModal=document.getElementById('eventModal');
+    el.evIcon=document.getElementById('evIcon'); el.evTitle=document.getElementById('evTitle');
+    el.evText=document.getElementById('evText'); el.evChoices=document.getElementById('evChoices');
 
-    app.addEventListener('click', onClick);
-    document.querySelector('footer').addEventListener('click', onClick);
-    el.overlay.addEventListener('click', onClick);
+    document.body.addEventListener('click', onClick);
   }
 
   function onClick(e){
@@ -516,15 +829,95 @@
     else if(act==='research') buyResearch(key);
     else if(act==='overdrive') toggleOverdrive();
     else if(act==='repair') repairHull();
+    else if(act==='reinforce') reinforce();
+    else if(act==='promote') promote();
+    else if(act==='dispatch') dispatch(t.getAttribute('data-id'));
+    else if(act==='choice') choose(+t.getAttribute('data-ci'));
+    else if(act==='double') doubleHaul();
+    else if(act==='revive') revive();
+    else if(act==='continue'){ state.winPending=false; save(); }
+    else if(act==='prestige') prestige();
     else if(act==='save'){ save(); flash(t,'💾 Saved'); }
-    else if(act==='reset'){ if(window.confirm('Abandon this colony and start over?')){ doReset(); } }
+    else if(act==='reset'){ if(window.confirm('Abandon this colony and start over? (Your Legacy is kept.)')){ doReset(); } }
     render();
   }
   function flash(btn,txt){ var o=btn.textContent; btn.textContent=txt; setTimeout(function(){ btn.textContent=o; },900); }
-  function doReset(){ try{ localStorage.removeItem(SAVE_KEY); }catch(e){} state=defaultState();
+  function doReset(){ try{ localStorage.removeItem(SAVE_KEY); }catch(e){} state=defaultState(); offlineBonus=0;
     log('🚀 New colony established. Keep the reactor burning.'); render(); }
 
   // ---------------- render ----------------
+  function renderBanner(){
+    var sig=''+offlineBonus;
+    if(sig===_sig.banner) return; _sig.banner=sig;
+    if(offlineBonus>0){ el.adBanner.style.display='';
+      el.adBanner.innerHTML='<span>🛰️ While you were away you banked <b>+'+offlineBonus+' scrap</b>.</span>'+
+        '<button class="btn ad" data-action="double">📺 Double it</button>'; }
+    else { el.adBanner.style.display='none'; el.adBanner.innerHTML=''; }
+  }
+  function renderRoster(){
+    var sig=state.crew.map(function(c){return c.role+c.name;}).join(',')+'|'+
+            (hasRecruit()?'R':'_')+'|'+(affordable({scrap:30,rations:15})?'1':'0')+'|'+(state.over?'O':'_');
+    if(sig===_sig.roster) return; _sig.roster=sig;
+    var h='';
+    for(var i=0;i<state.crew.length;i++){ var c=state.crew[i], R=ROLES[c.role];
+      h+='<span class="pz pz-'+c.role+'">'+R.ic+' '+c.name+'</span>'; }
+    var can=!state.over && hasRecruit() && affordable({scrap:30,rations:15});
+    h+='<button class="btn pzbtn" data-action="promote"'+(can?'':' disabled')+'>🎓 Promote · 🔩30 🥫15</button>';
+    el.roster.innerHTML=h;
+  }
+  function renderCrises(){
+    var sig = state.crises.length? state.crises.map(function(c){return c.id+c.type+c.sev+(c.assigned?'A':'_');}).join('|')+
+              '|'+(idleCrew()>0?'I':'_')+'|'+state.crises.map(function(c){return affordable({scrap:6+4*c.sev})?'1':'0';}).join('') : 'none';
+    if(sig===_sig.crises) return; _sig.crises=sig;
+    if(!state.crises.length){ el.crisesPanel.style.display='none'; el.crisesPanel.innerHTML=''; return; }
+    el.crisesPanel.style.display='';
+    var h='<h2 style="color:var(--red)">⚠ Damage control</h2><div class="cgrid">';
+    for(var i=0;i<state.crises.length;i++){ var c=state.crises[i], C=CRISIS[c.type];
+      h+='<div class="ccard"><div class="mhead"><span class="micon">'+C.ic+'</span>'+
+         '<div><div class="mname">'+C.nm+(c.module?(' · '+MOD[c.module].name):'')+'</div>'+
+         '<div class="mdesc">severity '+c.sev+' · '+C.desc+'</div></div></div>';
+      if(c.assigned) h+='<div class="meffect">🧯 Crew responding…</div>';
+      else { var cost={scrap:6+4*c.sev}, ok=idleCrew()>0&&affordable(cost);
+        h+='<button class="btn up" data-action="dispatch" data-id="'+c.id+'"'+(ok?'':' disabled')+'>🧯 Dispatch · 🔩'+(6+4*c.sev)+'</button>'; }
+      h+='</div>';
+    }
+    h+='</div>';
+    el.crisesPanel.innerHTML=h;
+  }
+  function renderEvent(){
+    var show = state.event!=null && !state.over && !state.winPending;
+    var sig = show? ('e'+state.event.i) : 'none';
+    if(sig!==_sig.ev){ _sig.ev=sig;
+      if(show){ var ev=EVENTS[state.event.i];
+        el.evIcon.textContent=ev.ic; el.evTitle.textContent=ev.title; el.evText.textContent=ev.text;
+        var ch=''; for(var i=0;i<ev.choices.length;i++){ var c=ev.choices[i];
+          ch+='<button class="btn evbtn" data-action="choice" data-ci="'+i+'"><b>'+c.label+'</b><br><span class="d">'+c.desc+'</span></button>'; }
+        el.evChoices.innerHTML=ch; el.eventModal.style.display='flex';
+      } else { el.eventModal.style.display='none'; }
+    }
+  }
+  function renderOverlay(){
+    var sig = state.over?('over'+(state.revived?'R':'')):(state.winPending?'win':'none');
+    if(sig!==_sig.ov){ _sig.ov=sig;
+      if(state.over){ el.overlay.className='overlay'; el.ovTitle.textContent='Colony lost';
+        el.ovActions.innerHTML=(state.revived?'':'<button class="btn ad" data-action="revive" style="margin-right:8px">📺 Revive once</button>')+
+          '<button class="btn" data-action="reset">↺ Start a new colony</button>';
+      } else if(state.winPending){ el.overlay.className='overlay win'; el.ovTitle.textContent='The colony endures';
+        el.ovActions.innerHTML='<button class="btn" data-action="continue" style="margin-right:8px">▶ Continue (endless)</button>'+
+          '<button class="btn" data-action="prestige">🧬 Prestige → New colony+</button>';
+      }
+    }
+    if(state.over){
+      el.ovText.textContent='Your colony survived to Cycle '+state.cycle+', Reactor L'+state.modules.reactor.level+', and '+state.raidNum+' raider waves. The last light goes out.';
+      el.overlay.style.display='flex';
+    } else if(state.winPending){
+      var path=state.modules.reactor.level>=5? 'The escape beacon is lit and the window is open.' : 'The raider waves are broken.';
+      el.ovText.innerHTML=path+'<br>Cycle '+state.cycle+' · Reactor L'+state.modules.reactor.level+' · '+state.raidNum+' waves survived.<br>'+
+        '<b style="color:var(--cyan)">Prestige now to earn '+legacyGain()+' Legacy.</b>';
+      el.overlay.style.display='flex';
+    } else { el.overlay.style.display='none'; }
+  }
+
   function render(){
     for(var i=0;i<RES.length;i++){ var k=RES[i].key, r=el.res[k];
       r.amt.textContent=fmt(state.res[k]);
@@ -532,27 +925,29 @@
       r.rt.textContent=rateStr(nr)+' · cap '+fmt(cap(k));
       r.rt.style.color = nr>0.05?'var(--green)':(nr<-0.05?'var(--red)':'var(--muted)');
     }
-    el.crewAmt.textContent=state.crew+' / '+crewCap();
+    el.crewAmt.textContent=crewCount()+' / '+crewCap();
     el.crewRt.textContent='idle '+idleCrew();
     el.cycleAmt.textContent=state.cycle;
     el.cycleRt.textContent=Math.max(0,Math.ceil(CYCLE_LEN-state.cycleTimer))+'s to next';
+    el.legacyAmt.textContent=state.legacy;
+    el.legacyRt.textContent='NG+'+state.ngPlus;
 
     var lp=Math.round(state.life);
     el.lifePct.textContent=lp+'%';
     el.lifeFill.style.width=lp+'%';
-    var col = state.life>60?'linear-gradient(90deg,#2dd4bf,#86efac)' : state.life>30?'linear-gradient(90deg,#f59e0b,#fbbf24)':'linear-gradient(90deg,#ef4444,#f87171)';
-    el.lifeFill.style.background=col;
+    el.lifeFill.style.background = state.life>60?'linear-gradient(90deg,#2dd4bf,#86efac)' : state.life>30?'linear-gradient(90deg,#f59e0b,#fbbf24)':'linear-gradient(90deg,#ef4444,#f87171)';
     el.burnLab.textContent='fuel burn '+fuelBurn().toFixed(1)+'/s'+(state.fuelOut?' · ⚠️ no fuel':'');
     el.odBtn.className='btn'+(state.overdrive?' on':'');
 
     // hull + threat
-    var hp=Math.round(state.hull/hullMax()*100), dp=Math.round(defensePower());
+    var hp=Math.round(state.hull/hullMax()*100), dp=Math.round(defensePower()*(state.reinforce||1));
     el.hullPct.textContent=hp+'%';
     el.hullFill.style.width=hp+'%';
     el.hullFill.style.background = hp>60?'linear-gradient(90deg,#60a5fa,#93c5fd)':hp>30?'linear-gradient(90deg,#f59e0b,#fbbf24)':'linear-gradient(90deg,#ef4444,#f87171)';
     if(state.inRaid>0){ el.threatLab.innerHTML='🚨 <b style="color:var(--red)">RAID IN PROGRESS</b> · defense <b>'+dp+'</b>'; el.threatPanel.className='life threat alert'; }
-    else if(state.raidWarned && state.raidStrength>0){ el.threatLab.innerHTML='⚠️ <b style="color:var(--red)">Raiders inbound</b> in <b>'+Math.ceil(Math.max(0,state.raidIn))+'s</b> · strength <b>'+state.raidStrength+'</b> vs defense <b>'+dp+'</b>'; el.threatPanel.className='life threat alert'; }
-    else { el.threatLab.innerHTML='Next raid in ~<b>'+Math.ceil(Math.max(0,state.raidIn))+'s</b> · defense <b>'+dp+'</b>'; el.threatPanel.className='life threat'; }
+    else if(state.raidWarned && state.raidStrength>0){ el.threatLab.innerHTML='⚠️ <b style="color:var(--red)">Raiders inbound</b> in <b>'+Math.ceil(Math.max(0,state.raidIn))+'s</b> · strength <b>'+state.raidStrength+'</b> vs defense <b>'+dp+'</b>'+(state.reinforce?' <span style="color:var(--violet)">(reinforced)</span>':''); el.threatPanel.className='life threat alert'; }
+    else { el.threatLab.innerHTML='Next raid ~<b>'+Math.ceil(Math.max(0,state.raidIn))+'s</b> · defense <b>'+dp+'</b> · 🌊 waves <b>'+state.raidNum+'/'+WAVE_TARGET+'</b>'; el.threatPanel.className='life threat'; }
+    el.reinfBtn.style.display = (state.raidWarned && !state.reinforce && state.raidIn>0 && !state.over) ? '' : 'none';
     var miss=hullMax()-state.hull;
     el.repairBtn.disabled = state.over || miss<0.5 || !affordable({scrap:Math.ceil(miss*2)});
     el.repairBtn.innerHTML = miss<0.5?'🔧 Hull OK':'🔧 Repair · 🔩'+Math.ceil(miss*2);
@@ -566,13 +961,14 @@
       if(cfg.kind==='reactor') eff='Life-support core · burns <b>⛽'+fuelBurn().toFixed(1)+'/s</b> · goal <b>L5</b>';
       else if(cfg.kind==='prod'){
         if(mod.level<=0) eff = drillLocked()? 'Locked — needs Reactor L2' : 'Not built yet';
+        else if(isMalfunctioning(key)) eff='<b style="color:var(--red)">⚙️ Offline — malfunction!</b>';
         else eff='Output <b>'+rateStr(moduleOutput(key))+'</b> '+MOD[key].res;
       }
-      else if(cfg.kind==='galley') eff='Uses <b>🥫'+rationNeed().toFixed(1)+'/s</b> to feed '+state.crew+' crew';
+      else if(cfg.kind==='galley') eff='Uses <b>🥫'+rationNeed().toFixed(1)+'/s</b> to feed '+crewCount()+' crew';
       else if(cfg.kind==='habitat') eff='Crew capacity <b>'+crewCap()+'</b>';
       else if(cfg.kind==='cargo') eff='Storage cap <b>'+fmt(cap('scrap'))+'</b>';
       else if(cfg.kind==='defense') eff = mod.level<=0 ? 'Not built — defends against raiders'
-          : 'Defense power <b>'+dp+'</b> · '+mod.workers+' gunners · hull max <b>'+hullMax()+'</b>';
+          : 'Defense power <b>'+Math.round(defensePower())+'</b> · '+mod.workers+' gunners · hull max <b>'+hullMax()+'</b>';
       E.effect.innerHTML=eff;
       // workers
       if(E.wrow){
@@ -594,15 +990,18 @@
       B.disabled=owned || !affordable(RESEARCH[rk].cost) || state.over;
     }
 
-    // log (show newest first; first line highlighted via CSS)
+    // log (newest first; first line highlighted via CSS)
     var lh=''; for(var L=0;L<Math.min(state.log.length,14);L++){ lh+='<div>'+state.log[L]+'</div>'; }
     el.logBox.innerHTML=lh;
 
     el.winBadge.style.display=state.won?'inline-block':'none';
-    if(state.over){ el.ovTitle.textContent='Colony lost';
-      el.ovText.textContent='Your colony survived to Cycle '+state.cycle+' and Reactor L'+state.modules.reactor.level+'. The last light goes out.';
-      el.overlay.style.display='flex'; }
-    else el.overlay.style.display='none';
+    el.prestigeBtn.style.display=(state.won && !state.over)?'inline-block':'none';
+
+    renderBanner();
+    renderRoster();
+    renderCrises();
+    renderEvent();
+    renderOverlay();
   }
 
   // ---------------- loop ----------------
@@ -611,7 +1010,7 @@
     if(last==null) last=t;
     var dt=(t-last)/1000; last=t;
     if(dt>0.5) dt=0.5;              // clamp big gaps (background tab) so nothing is simulated in bulk
-    if(!state.over) sim(dt);
+    if(!state.over && !state.winPending) sim(dt);
     render();
     requestAnimationFrame(frame);
   }
