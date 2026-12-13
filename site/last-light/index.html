@@ -52,6 +52,8 @@
   .gauge>div{height:100%;width:100%;border-radius:999px;transition:width .15s linear}
   .life .lab{font-size:12px;color:var(--muted);letter-spacing:.08em}
   .life .big{font-weight:800;font-size:18px}
+  .threat.alert{border-color:var(--red);box-shadow:0 0 22px rgba(248,113,113,.22);animation:redpulse 1.1s ease-in-out infinite}
+  @keyframes redpulse{0%,100%{box-shadow:0 0 14px rgba(248,113,113,.14)}50%{box-shadow:0 0 26px rgba(248,113,113,.34)}}
   button{font-family:inherit;cursor:pointer}
   .btn{background:var(--panel2);border:1px solid var(--line);color:var(--ink);border-radius:10px;
        padding:9px 12px;font-weight:700;font-size:13px}
@@ -62,6 +64,7 @@
   .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px}
   .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px}
   .card.reactor{border-color:rgba(255,180,84,.5);box-shadow:0 0 24px rgba(255,180,84,.12) inset}
+  .card.turret{border-color:rgba(248,113,113,.4);box-shadow:0 0 24px rgba(248,113,113,.1) inset}
   .mhead{display:flex;align-items:center;gap:10px}
   .micon{font-size:22px}
   .mname{font-weight:800;font-size:15px}
@@ -143,23 +146,28 @@
     drill:      {name:'Deep Drill',      icon:'💎', kind:'prod', res:'crystals', base:0.40,desc:'Mines Crystals'},
     galley:     {name:'Galley',          icon:'🍲', kind:'galley', desc:'Feeds the crew (uses Rations)'},
     habitat:    {name:'Habitat Pods',    icon:'🛏️', kind:'habitat',desc:'Raises crew capacity'},
-    cargo:      {name:'Cargo Hold',      icon:'📦', kind:'cargo',  desc:'Raises storage capacity'}
+    cargo:      {name:'Cargo Hold',      icon:'📦', kind:'cargo',  desc:'Raises storage capacity'},
+    turret:     {name:'Defense Grid',    icon:'🛰️', kind:'defense',base:8, desc:'Guns down raiders (assign gunners)'}
   };
-  var ORDER=['reactor','salvage','hydroponics','extractor','drill','galley','habitat','cargo'];
+  var ORDER=['reactor','salvage','hydroponics','extractor','drill','galley','habitat','cargo','turret'];
   var PROD=['salvage','hydroponics','extractor','drill'];
+  var ASSIGN=['salvage','hydroponics','extractor','drill','turret'];
   var COST_BASE={
     salvage:{scrap:25}, hydroponics:{scrap:22,rations:12}, extractor:{scrap:28},
-    drill:{scrap:60}, galley:{scrap:20,rations:15}, habitat:{scrap:30}, cargo:{scrap:26}
+    drill:{scrap:60}, galley:{scrap:20,rations:15}, habitat:{scrap:30}, cargo:{scrap:26}, turret:{scrap:45}
   };
   var RESEARCH={
     drills:   {name:'Efficient Drills',  icon:'⛏️', desc:'+25% Scrap output', cost:{scrap:120,crystals:10}},
     shielding:{name:'Reactor Shielding', icon:'🛡️', desc:'−25% Fuel burn',    cost:{scrap:140,crystals:12}},
     recyclers:{name:'Recyclers',         icon:'♻️', desc:'−25% Ration use',   cost:{scrap:120,rations:60}},
     habitats: {name:'Expanded Habitats', icon:'🏠', desc:'+3 Crew capacity',  cost:{scrap:150}},
-    nanotools:{name:'Nanotools',         icon:'🔧', desc:'+15% all output',   cost:{scrap:200,crystals:20}}
+    nanotools:{name:'Nanotools',         icon:'🔧', desc:'+15% all output',   cost:{scrap:200,crystals:20}},
+    targeting:{name:'Targeting AI',      icon:'🎯', desc:'+25% Defense Power', cost:{scrap:160,crystals:14}}
   };
   var CYCLE_LEN=25;                 // seconds per cycle
   var SAVE_KEY='lastLightSave_v1';
+  var RAID_FIRST=70;                // seconds until the first raid (~cycle 3)
+  var RAID_WARN=20;                 // seconds of advance warning before a raid hits
 
   // ---------------- state ----------------
   function defaultState(){
@@ -168,10 +176,11 @@
       modules:{
         reactor:{level:1,workers:0}, salvage:{level:1,workers:0}, hydroponics:{level:1,workers:0},
         extractor:{level:1,workers:0}, drill:{level:0,workers:0}, galley:{level:1,workers:0},
-        habitat:{level:1,workers:0}, cargo:{level:1,workers:0}
+        habitat:{level:1,workers:0}, cargo:{level:1,workers:0}, turret:{level:0,workers:0}
       },
-      research:{drills:false,shielding:false,recyclers:false,habitats:false,nanotools:false},
+      research:{drills:false,shielding:false,recyclers:false,habitats:false,nanotools:false,targeting:false},
       crew:4, life:100, health:100, growth:0, overdrive:false,
+      hull:100, raidIn:RAID_FIRST, raidStrength:0, raidWarned:false, inRaid:0, raidNum:0,
       cycle:1, cycleTimer:0, fuelOut:false, won:false, over:false,
       log:[], lastSave:Date.now()
     };
@@ -203,9 +212,14 @@
     var base=250 + state.modules.cargo.level*220 + state.modules.reactor.level*80;
     return res==='crystals'? Math.round(base*0.5) : base;
   }
-  function assignedCrew(){ var a=0; for(var i=0;i<PROD.length;i++) a+=state.modules[PROD[i]].workers; return a; }
+  function assignedCrew(){ var a=0; for(var i=0;i<ASSIGN.length;i++) a+=state.modules[ASSIGN[i]].workers; return a; }
   function idleCrew(){ return state.crew - assignedCrew(); }
   function maxWorkers(key){ return 1 + state.modules[key].level; }
+  function defensePower(){
+    var t=state.modules.turret; if(t.level<=0) return 0;
+    return MOD.turret.base * t.level * (1 + 0.6*t.workers) * (state.research.targeting?1.25:1);
+  }
+  function hullMax(){ return 100 + state.modules.turret.level*25; }
 
   function upgradeCost(key){
     var L=state.modules[key].level;
@@ -255,15 +269,16 @@
   }
   function assign(key,d){
     if(state.over) return;
-    if(MOD[key].kind!=='prod' || state.modules[key].level<=0) return;
+    var kind=MOD[key].kind;
+    if((kind!=='prod'&&kind!=='defense') || state.modules[key].level<=0) return;
     var m=state.modules[key];
     if(d>0 && idleCrew()>0 && m.workers<maxWorkers(key)) m.workers++;
     else if(d<0 && m.workers>0) m.workers--;
   }
   function trimWorkers(){
     // keep assigned <= crew after a loss
-    for(var i=PROD.length-1;i>=0 && assignedCrew()>state.crew;i--){
-      var m=state.modules[PROD[i]];
+    for(var i=ASSIGN.length-1;i>=0 && assignedCrew()>state.crew;i--){
+      var m=state.modules[ASSIGN[i]];
       while(m.workers>0 && assignedCrew()>state.crew) m.workers--;
     }
   }
@@ -277,6 +292,39 @@
   function toggleOverdrive(){ if(state.over) return; state.overdrive=!state.overdrive;
     log(state.overdrive?'🔥 Reactor overdrive ON — more heat, more burn.':'Reactor overdrive off.'); }
   function gameOver(){ state.over=true; state.overdrive=false; log('💀 Life support failed. The colony goes dark.'); save(); }
+  function repairHull(){
+    if(state.over) return;
+    var missing=hullMax()-state.hull; if(missing<0.5) return;
+    var cost={scrap:Math.ceil(missing*2)};
+    if(!affordable(cost)) return;
+    pay(cost); state.hull=hullMax(); log('🔧 Hull fully repaired.');
+  }
+  function resolveRaid(){
+    var str=state.raidStrength, def=defensePower();
+    state.inRaid=2.5;                         // brief red-alert window after impact
+    if(def>=str){
+      var loot=Math.round(10+6*state.raidNum);
+      state.res.scrap=Math.min(cap('scrap'),state.res.scrap+loot);
+      log('🛡️ Raid repelled by the Defense Grid! Salvaged wreckage (+'+loot+' scrap).');
+    } else {
+      var over=str-def; state.hull-=over;
+      if(state.hull>0){
+        log('💥 Raiders broke through the guns — hull down to '+Math.round(state.hull/hullMax()*100)+'%.');
+      } else {
+        var breach=-state.hull; state.hull=0;
+        state.res.scrap=Math.max(0,state.res.scrap-Math.round(breach*2));
+        state.res.crystals=Math.max(0,state.res.crystals-Math.round(breach*0.4));
+        log('🚨 HULL BREACHED — raiders plundered the colony!');
+        var kills=Math.min(state.crew, 1+Math.floor(breach/18));
+        for(var i=0;i<kills;i++){ if(state.crew>0) state.crew--; }
+        trimWorkers();
+        if(kills>0) log('☠️ Lost '+kills+' crew to the raiders.');
+        if(state.crew<=0){ state.crew=0; state.overdrive=false; state.over=true; log('💀 The colony is overrun. The last light goes out.'); save(); return; }
+      }
+    }
+    state.raidNum++; state.raidStrength=0; state.raidWarned=false;
+    state.raidIn=Math.max(40, 80 - state.cycle*2) + Math.random()*15;
+  }
 
   function maybeEvent(){
     var r=Math.random();
@@ -325,6 +373,17 @@
     state.cycleTimer+=dt;
     if(state.cycleTimer>=CYCLE_LEN){ state.cycleTimer-=CYCLE_LEN; state.cycle++;
       log('🪐 Cycle '+state.cycle+' — power demand rises.'); maybeEvent(); }
+    // raids / defense
+    if(state.inRaid>0) state.inRaid=Math.max(0,state.inRaid-dt);
+    state.raidIn-=dt;
+    if(!state.raidWarned && state.raidIn<=RAID_WARN){
+      state.raidWarned=true;
+      state.raidStrength=Math.round(12*(1+0.35*state.raidNum)+2.5*state.cycle);
+      log('⚠️ Raiders detected — incoming strength ~'+state.raidStrength+'. Ready the Defense Grid!');
+    }
+    if(state.raidIn<=0){ resolveRaid(); if(state.over) return; }
+    if(state.inRaid<=0 && state.hull<hullMax())
+      state.hull=Math.min(hullMax(), state.hull + (state.research.targeting?2.2:1.5)*dt);
     // win
     if(!state.won && state.modules.reactor.level>=5){ state.won=true;
       log('🎉 Reactor Level 5 reached — the colony endures!'); }
@@ -338,7 +397,7 @@
     var s=null; try{ s=JSON.parse(localStorage.getItem(SAVE_KEY)); }catch(e){ s=null; }
     if(!s) return false;
     var def=defaultState();
-    ['life','crew','cycle','cycleTimer','overdrive','won','over','health','growth','fuelOut','lastSave'].forEach(function(k){
+    ['life','crew','cycle','cycleTimer','overdrive','won','over','health','growth','fuelOut','lastSave','hull','raidIn','raidStrength','raidWarned','inRaid','raidNum'].forEach(function(k){
       if(s[k]!=null) state[k]=s[k];
     });
     if(s.res) for(var r in def.res){ if(typeof s.res[r]==='number') state.res[r]=s.res[r]; }
@@ -384,20 +443,28 @@
           '<div class="gauge"><div id="lifeFill"></div></div>'+
           '<div class="lab" id="burnLab" style="margin-top:5px">fuel burn 0/s</div></div>'+
           '<button class="btn" id="odBtn" data-action="overdrive">⚡ Overdrive</button></div>';
+    // threat / defense
+    html+='<div class="life threat" id="threatPanel"><span class="ic" style="font-size:22px">🛰️</span>'+
+          '<div style="flex:1"><div style="display:flex;justify-content:space-between;margin-bottom:5px">'+
+          '<span class="lab">HULL INTEGRITY</span><span class="big" id="hullPct">100%</span></div>'+
+          '<div class="gauge"><div id="hullFill"></div></div>'+
+          '<div class="lab" id="threatLab" style="margin-top:5px">scanning…</div></div>'+
+          '<button class="btn" id="repairBtn" data-action="repair">🔧 Repair</button></div>';
     // modules
     html+='<div class="grid">';
-    for(var m=0;m<ORDER.length;m++){ var key=ORDER[m], cfg=MOD[key], isProd=cfg.kind==='prod';
-      html+='<div class="card'+(key==='reactor'?' reactor':'')+'" data-mod="'+key+'">'+
+    for(var m=0;m<ORDER.length;m++){ var key=ORDER[m], cfg=MOD[key],
+          staffed=cfg.kind==='prod'||cfg.kind==='defense';
+      html+='<div class="card'+(key==='reactor'?' reactor':'')+(key==='turret'?' turret':'')+'" data-mod="'+key+'">'+
             '<div class="mhead"><span class="micon">'+cfg.icon+'</span>'+
             '<div><div class="mname">'+cfg.name+'</div><div class="mdesc">'+cfg.desc+'</div></div>'+
             '<span class="lvl" data-f="level">L1</span></div>'+
             '<div class="meffect" data-f="effect"></div>';
-      if(isProd){
+      if(staffed){
         html+='<div class="workers" data-f="wrow">'+
               '<button data-action="assign-" data-key="'+key+'">−</button>'+
               '<span class="wc" data-f="workers">0</span>'+
               '<button data-action="assign+" data-key="'+key+'">+</button>'+
-              '<span class="wl">crew assigned</span></div>';
+              '<span class="wl">'+(cfg.kind==='defense'?'gunners':'crew assigned')+'</span></div>';
       }
       html+='<button class="btn up" data-action="upgrade" data-key="'+key+'" data-f="up">Upgrade</button></div>';
     }
@@ -421,6 +488,9 @@
     el.cycleAmt=document.getElementById('cycleAmt'); el.cycleRt=document.getElementById('cycleRt');
     el.lifePct=document.getElementById('lifePct'); el.lifeFill=document.getElementById('lifeFill');
     el.burnLab=document.getElementById('burnLab'); el.odBtn=document.getElementById('odBtn');
+    el.hullPct=document.getElementById('hullPct'); el.hullFill=document.getElementById('hullFill');
+    el.threatLab=document.getElementById('threatLab'); el.threatPanel=document.getElementById('threatPanel');
+    el.repairBtn=document.getElementById('repairBtn');
     el.logBox=document.getElementById('log');
     for(var b=0;b<ORDER.length;b++){ var mk=ORDER[b], card=app.querySelector('[data-mod="'+mk+'"]');
       el.mod[mk]={card:card, level:card.querySelector('[data-f=level]'), effect:card.querySelector('[data-f=effect]'),
@@ -445,6 +515,7 @@
     else if(act==='assign-') assign(key,-1);
     else if(act==='research') buyResearch(key);
     else if(act==='overdrive') toggleOverdrive();
+    else if(act==='repair') repairHull();
     else if(act==='save'){ save(); flash(t,'💾 Saved'); }
     else if(act==='reset'){ if(window.confirm('Abandon this colony and start over?')){ doReset(); } }
     render();
@@ -474,9 +545,21 @@
     el.burnLab.textContent='fuel burn '+fuelBurn().toFixed(1)+'/s'+(state.fuelOut?' · ⚠️ no fuel':'');
     el.odBtn.className='btn'+(state.overdrive?' on':'');
 
+    // hull + threat
+    var hp=Math.round(state.hull/hullMax()*100), dp=Math.round(defensePower());
+    el.hullPct.textContent=hp+'%';
+    el.hullFill.style.width=hp+'%';
+    el.hullFill.style.background = hp>60?'linear-gradient(90deg,#60a5fa,#93c5fd)':hp>30?'linear-gradient(90deg,#f59e0b,#fbbf24)':'linear-gradient(90deg,#ef4444,#f87171)';
+    if(state.inRaid>0){ el.threatLab.innerHTML='🚨 <b style="color:var(--red)">RAID IN PROGRESS</b> · defense <b>'+dp+'</b>'; el.threatPanel.className='life threat alert'; }
+    else if(state.raidWarned && state.raidStrength>0){ el.threatLab.innerHTML='⚠️ <b style="color:var(--red)">Raiders inbound</b> in <b>'+Math.ceil(Math.max(0,state.raidIn))+'s</b> · strength <b>'+state.raidStrength+'</b> vs defense <b>'+dp+'</b>'; el.threatPanel.className='life threat alert'; }
+    else { el.threatLab.innerHTML='Next raid in ~<b>'+Math.ceil(Math.max(0,state.raidIn))+'s</b> · defense <b>'+dp+'</b>'; el.threatPanel.className='life threat'; }
+    var miss=hullMax()-state.hull;
+    el.repairBtn.disabled = state.over || miss<0.5 || !affordable({scrap:Math.ceil(miss*2)});
+    el.repairBtn.innerHTML = miss<0.5?'🔧 Hull OK':'🔧 Repair · 🔩'+Math.ceil(miss*2);
+
     for(var m=0;m<ORDER.length;m++){ var key=ORDER[m], cfg=MOD[key], E=el.mod[key], mod=state.modules[key];
       // level badge
-      if(cfg.kind==='prod' && mod.level<=0) E.level.textContent = drillLocked()?'🔒':'—';
+      if((cfg.kind==='prod'||cfg.kind==='defense') && mod.level<=0) E.level.textContent = (key==='drill'&&drillLocked())?'🔒':'—';
       else E.level.textContent='L'+mod.level;
       // effect
       var eff='';
@@ -488,6 +571,8 @@
       else if(cfg.kind==='galley') eff='Uses <b>🥫'+rationNeed().toFixed(1)+'/s</b> to feed '+state.crew+' crew';
       else if(cfg.kind==='habitat') eff='Crew capacity <b>'+crewCap()+'</b>';
       else if(cfg.kind==='cargo') eff='Storage cap <b>'+fmt(cap('scrap'))+'</b>';
+      else if(cfg.kind==='defense') eff = mod.level<=0 ? 'Not built — defends against raiders'
+          : 'Defense power <b>'+dp+'</b> · '+mod.workers+' gunners · hull max <b>'+hullMax()+'</b>';
       E.effect.innerHTML=eff;
       // workers
       if(E.wrow){
@@ -514,8 +599,8 @@
     el.logBox.innerHTML=lh;
 
     el.winBadge.style.display=state.won?'inline-block':'none';
-    if(state.over){ el.ovTitle.textContent='Life support lost';
-      el.ovText.textContent='Your colony survived to Cycle '+state.cycle+' and Reactor L'+state.modules.reactor.level+'. The dark reclaims the station.';
+    if(state.over){ el.ovTitle.textContent='Colony lost';
+      el.ovText.textContent='Your colony survived to Cycle '+state.cycle+' and Reactor L'+state.modules.reactor.level+'. The last light goes out.';
       el.overlay.style.display='flex'; }
     else el.overlay.style.display='none';
   }
