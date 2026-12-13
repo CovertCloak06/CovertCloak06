@@ -878,10 +878,11 @@
     log('🚀 New colony established. Keep the reactor burning.'); render(); }
 
   // ---------------- how-to-play intro ----------------
+  var introOpen=false;   // pauses the sim so reading the tutorial never costs the player time
   function seenIntro(){ try{ return !!localStorage.getItem(INTRO_KEY); }catch(e){ return false; } }
   function markIntroSeen(){ try{ localStorage.setItem(INTRO_KEY,'1'); }catch(e){} }
-  function openHowto(){ if(!el.howto) return; el.howto.style.display='flex'; if(el.howtoBox) el.howtoBox.scrollTop=0; }
-  function closeHowto(){ if(el.howto) el.howto.style.display='none'; markIntroSeen(); }
+  function openHowto(){ if(!el.howto) return; introOpen=true; el.howto.style.display='flex'; if(el.howtoBox) el.howtoBox.scrollTop=0; }
+  function closeHowto(){ introOpen=false; if(el.howto) el.howto.style.display='none'; markIntroSeen(); }
 
   // ---------------- render ----------------
   function renderBanner(){
@@ -1048,7 +1049,7 @@
     if(last==null) last=t;
     var dt=(t-last)/1000; last=t;
     if(dt>0.5) dt=0.5;              // clamp big gaps (background tab) so nothing is simulated in bulk
-    if(!state.over && !state.winPending) sim(dt);
+    if(!state.over && !state.winPending && !introOpen) sim(dt);   // tutorial overlay pauses the colony
     render();
     requestAnimationFrame(frame);
   }
