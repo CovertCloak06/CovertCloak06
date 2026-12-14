@@ -1,0 +1,46 @@
+# Claude instructions: Last Light
+
+## Objective
+
+The only active objective in this repository is developing **Last Light**, a dark sci-fi colony survival game. Other projects in this repo are out of scope unless the user explicitly asks for them.
+
+- Prioritize functional deliverables: playable or testable game changes.
+- Don't start audits, documentation passes, infrastructure work or speculative future-proofing unless the user asks.
+- Add a tool only when a concrete development task needs it, and name that task.
+
+## Integrations
+
+**Active: use these for game work.**
+
+- Local filesystem and shell tools.
+- GitHub CLI (`gh`) for source control and repository management. In claude.ai cloud sessions GitHub's GraphQL API is refused, so use `gh api` (REST) instead of `gh pr` or `gh issue`.
+- Context7 for framework and engine documentation: resolve the library ID, then query with an explicit version.
+- Meshy for 3D asset generation, character rigging and animation. Use the hosted MCP server `https://mcp.meshy.ai/mcp` (browser sign-in, no API key).
+  - Generating spends credits. Before any generate, remesh, rig or animate call, quote the cost (`get_balance` is free) and get the user's go-ahead.
+  - Prefer image-to-3D from the user's approved art over text-to-3D.
+  - Download results into the repo straight away, because Meshy's download links expire.
+- Blender for 3D asset editing, optimization and export. Use the headless scripts in `tools/blender/` (`blender -b --python <script> -- <args>`) for repeatable steps. The Blender MCP server only works with the desktop app and its add-on running.
+
+**Conditional.**
+
+- Playwright: only while the game renders in a browser, which it does today. Drive it with the Playwright library from scripts; no MCP server is needed.
+- Game-engine integrations (engine MCP servers, editor plugins): only after the engine is chosen and recorded under "Engine" below.
+
+**Deferred until the user explicitly asks:** ElevenLabs, Figma, Netlify, Wra1th, and every other agent, plugin, connector or MCP server.
+
+- Don't configure, authenticate, troubleshoot or audit them. If one shows as signed out or broken, ignore it.
+- Don't uninstall or remove any existing integration either.
+- Don't deploy the site unless the user asks.
+
+## The game
+
+- Current build: `site/last-light/index.html`, a single file of vanilla JavaScript and DOM UI with no build step. Saves live in localStorage under `lastLightSave_v2`; migrate old saves whenever the format changes.
+- Art direction: dark industrial sci-fi. Rusted steel plating, amber and orange emissive lights, red banners with the colony's chevron emblem, hazard stripes, a cyan-glass greenhouse, and heavily armoured crew.
+
+## Engine
+
+Not established yet. The current build uses no engine (vanilla JavaScript and DOM). Record the decision here once the user confirms it; only then add engine-specific integrations.
+
+## Testing
+
+Before calling a change done, run it in headless Chromium through the Playwright library: no console errors, and look at a screenshot.
