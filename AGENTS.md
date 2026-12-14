@@ -15,7 +15,7 @@
 > Setup/runbook for the local model itself lives in
 > [`docs/LOCAL_AI_SETUP.md`](docs/LOCAL_AI_SETUP.md).
 
-Last updated: 2026-09-30
+Last updated: 2026-12-14
 
 ---
 
@@ -49,7 +49,7 @@ projects** plus shared tooling and a static landing site:
 | `justice-for-kevin/` | Next.js 15 + Supabase community information web app | **Active, mature** — main focus |
 | `Chocobos_BP/`, `Chocobos_RP/` | Minecraft Bedrock add-on (behavior + resource packs) | Stable / dormant |
 | `tools/` | Python asset generators + `.mcaddon` packager for the add-on | Supports the add-on |
-| `site/` | Static landing page + downloadable pack artifacts (Netlify) | Deploy target for the add-on |
+| `site/` | Static Netlify site: add-on landing page + pack downloads, plus two browser mini-games (`game/`, `last-light/`) | Active (games added 2026-12) |
 | `docs/` | Preview image + (now) this handoff's setup guide | — |
 
 They share **nothing** at the code level. Treat them as separate.
@@ -69,7 +69,8 @@ They share **nothing** at the code level. Treat them as separate.
 ├── Chocobos_BP/                  # Minecraft behavior pack (server-side logic)
 ├── Chocobos_RP/                  # Minecraft resource pack (client-side visuals)
 ├── tools/                        # generate_assets.py, make_preview.py, build_mcaddon.sh
-├── site/                         # index.html + .mcaddon/.mcpack downloads
+├── site/                         # index.html + .mcaddon/.mcpack downloads,
+│                                 #   game/ (Snake), last-light/ (Last Light)
 └── docs/                         # preview.png, LOCAL_AI_SETUP.md
 ```
 
@@ -209,6 +210,16 @@ stats/abilities live in `Chocobos_BP/entities/chocobo.json`
 `dist/` is git-ignored (build artifacts). `site/` holds the pre-built
 downloadable packs and the Netlify landing page (`netlify.toml` → `publish = "site"`).
 
+The site also hosts two standalone browser mini-games, linked from
+`site/index.html` (added in PR #7, merged 2026-12-13):
+- `site/game/index.html` — **Snake**.
+- `site/last-light/index.html` — **Last Light**, a space-colony survival game
+  (threat/defense layer, win condition, prestige).
+
+Each is a single self-contained HTML file (inline JS/CSS, no external scripts,
+no build step) that keeps state in browser `localStorage`. They share no code
+with the add-on or with `justice-for-kevin`, and CI does not cover them.
+
 ---
 
 ## 5. Coding conventions
@@ -227,11 +238,13 @@ downloadable packs and the Netlify landing page (`netlify.toml` → `publish = "
 ---
 
 ## 6. Current development state
-- Latest work (git history): **PR #3 "Add Justice for Kevin community
-  information platform"** merged 2026-07-30, including one round of automated
-  review fixes. The web app is the active area of development.
-- The Minecraft add-on last changed 2026-06-07 (Netlify hosting + downloadable
-  artifacts + script-module compatibility). Stable/dormant.
+- Latest work (git history): **PR #7 "Snake + Last Light"** merged
+  2026-12-13 — two browser mini-games under `site/` (see §4). Before that,
+  **PR #3 "Add Justice for Kevin community information platform"** merged
+  2026-07-30, including one round of automated review fixes; `justice-for-kevin`
+  remains the main product.
+- The Minecraft add-on itself last changed 2026-06-07 (Netlify hosting +
+  downloadable artifacts + script-module compatibility). Stable/dormant.
 - Working tree is clean; there are **no `TODO`/`FIXME`/`HACK` markers** in
   tracked source. (Absence of TODOs does not imply there is no remaining work —
   confirm priorities with the maintainer.)
