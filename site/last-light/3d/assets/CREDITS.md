@@ -106,3 +106,83 @@ Each comes out at about 3 MB: 30,000 triangles, 28 bones, five clips at 60 fps
 and three 1024 px JPEG maps (colour, metal/roughness and normal). JPEG leaves
 faint blocks in the normal map up close; at the game's camera distance they
 don't show, and PNG maps would about double each file (to about 6.5 MB).
+
+## assault.glb, sniper.glb, recon.glb, conqueror.glb
+
+The special forces squad (assault trooper, sniper and recon rifleman) and the
+alien boss, the Conqueror. Each was generated for Last Light with Meshy from
+the user's own concept art (image to 3D: Meshy 7.1 geometry, Meshy 7 PBR
+textures, T-pose, 30,000 triangles), then auto-rigged with the same 28-bone
+skeleton and animated with clips from Meshy's animation library. Walk and run
+come with each soldier's rig. The Conqueror walks with its own clip and has no
+run, so the game uses its walk for both.
+
+The three soldier pictures were first edited with Meshy's image editing. The
+edit takes out the rifle (and the assault trooper's hammer), so the auto-rig
+sees a clean body, and stands the figure front-on in an A-pose. It shortens the
+sniper's ghillie and the recon's cloth, and makes the armour read as space
+armour while keeping the look of the original art. The game attaches its own
+rifles and the hammer. The Conqueror was made from its picture with the
+background cut away.
+
+Meshy tasks, so the raw downloads can be fetched again (they are not in git;
+`assets-src/meshy/<name>/` is ignored):
+
+| GLB | Art edit | Model | Rig check | Rig |
+|---|---|---|---|---|
+| assault | `01a2798d-5089-77a4-8fe9-9a781b26c4af` | `01a2798f-b9d2-75f6-b0e5-0bd4fdc23449` | `01a27993-2dc6-703c-87c8-db640cc048a9` | `01a27994-ca64-7159-a997-a0e9004a44c9` |
+| sniper | `01a2798d-63cf-758b-ba53-c120a783ed45` | `01a2798f-c901-7035-9e56-ac9734e160fd` | `01a27993-34de-759f-a0da-2ba8ba2b7b02` | `01a27994-d375-74d0-a83f-260345f9d251` |
+| recon | `01a2798d-84f4-7106-b3fc-361dbeb73528` | `01a2798f-d87d-7254-98cf-083a94e8fb13` | `01a27993-3ba0-7099-a871-180832877141` | `01a27994-de87-71a2-84e9-a19ea0495e2d` |
+| conqueror | none | `01a2798c-b0bf-716c-9e26-d1ce2dfb1ba6` | `01a2798e-f5ec-76fb-9699-f23f906c84d7` | `01a2798f-4499-764c-8032-d399573c5354` |
+
+| GLB | Clip | Library action | Task |
+|---|---|---|---|
+| assault | idle | Idle 11 | `01a279af-f2b6-7466-bf45-f88301b6938c` |
+| assault | attack | Rifle Aim Turn Right (the game holds its first aim) | `01a279af-fd22-7576-853e-8236ce94830c` |
+| assault | attack_hammer | Heavy Hammer Swing | `01a279b0-08be-7515-8ec9-13637f24fb4e` |
+| assault | death | Shot and Blown Back | `01a279b0-0f6a-705e-91e0-d1553e8f4949` |
+| sniper | idle | Gesture with Hand on Gun | `01a279b0-55e3-717c-a941-cc7cfb2e1e82` |
+| sniper | attack | Side Shot (the game holds its aim, which turns him 90 degrees left) | `01a279b0-668f-75a1-a5a1-8355bb9f2dd9` |
+| sniper | death | Shot and Fall Backward | `01a279b0-6db6-7378-8ad5-460db36640a8` |
+| recon | idle | Alert | `01a279b0-74d2-7176-966b-662ffb6afb86` |
+| recon | attack | Rifle Aim Turn Right (the game holds its first aim) | `01a279b0-7c22-72fc-8b31-996d6bd65e35` |
+| recon | death | Shot and Fall Forward | `01a279b0-82e4-74f9-83e6-48ee6a5b53b2` |
+| conqueror | idle | Alert | `01a27995-646a-77a5-b1c1-0b611635f1fe` |
+| conqueror | roar | Zombie Scream | `01a27995-7579-728b-a4f6-72b8435c410f` |
+| conqueror | walk | Slow Orc Walk | `01a27995-836d-763d-b304-26bec4b43f4f` |
+| conqueror | attack_slam | Charged Ground Slam | `01a27995-8af7-75cc-acca-e11d0f8b941c` |
+| conqueror | attack_combo | Weapon Combo 2 | `01a27995-929e-75a9-9bee-d6d9729db3dc` |
+| conqueror | death | Dying Backwards | `01a27995-99fe-765e-9ed3-39062b41ac74` |
+
+Built like Vara, one `--anim` per clip in this order: assault idle walk run
+attack attack_hammer death; sniper and recon idle walk run attack death;
+conqueror idle roar walk attack_slam attack_combo death:
+
+    blender -b --factory-startup --python-exit-code 1 --python tools/blender/optimize_glb.py -- \
+        --in assets-src/meshy/conqueror/conqueror_rigged.glb --out site/last-light/3d/assets/conqueror.glb \
+        --anim assets-src/meshy/conqueror/idle.glb --anim assets-src/meshy/conqueror/roar.glb \
+        --anim assets-src/meshy/conqueror/walk.glb --anim assets-src/meshy/conqueror/attack_slam.glb \
+        --anim assets-src/meshy/conqueror/attack_combo.glb --anim assets-src/meshy/conqueror/death.glb \
+        --max-texture 1024 --image-format JPEG
+
+Each comes out at 3.2 to 3.9 MB: 30,000 triangles, 28 bones, its clips at
+60 fps and three 1024 px JPEG maps.
+
+## tank.glb
+
+The battle tank. Generated for Last Light with Meshy from the user's own
+concept art (image to 3D: Meshy 7.1 geometry, Meshy 7 PBR textures, 30,000
+triangles; model task `01a2798d-3a66-7439-bfc2-5230ecb1f474`, downloaded to
+`assets-src/meshy/tank/tank_model.glb`), then split into a hull and a turning
+turret by `tools/blender/split_turret.py`:
+
+    blender -b --factory-startup --python-exit-code 1 --python tools/blender/split_turret.py -- \
+        --in assets-src/meshy/tank/tank_model.glb --out site/last-light/3d/assets/tank.glb \
+        --length 4.4 --max-texture 1024 --image-format JPEG
+
+The script turns the model so its barrels face +Z (the game's front) and scales
+it to 4.4 m long, barrels included. It cuts it at the turret ring, so the
+turret and barrels hang under a `turret_head` pivot at the ring centre, with
+`muzzle_upper` and `muzzle_lower` empties at the barrel tips. The root sits at
+the centre of the hull's footprint, on the ground. It comes out at 2.3 MB, with
+three 1024 px JPEG maps.

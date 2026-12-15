@@ -28,7 +28,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 const ASSET_BASE = new URL('./assets/', import.meta.url).href;
 const DRACO_PATH = 'https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/libs/draco/gltf/';
-const VERSION = '0.6.0';
+const VERSION = '0.7.0';
 const QS = new URLSearchParams(location.search);
 const FLAG = (k) => QS.has(k) && QS.get(k) !== '0';
 const DEBUG = FLAG('debug');
@@ -48,10 +48,29 @@ const CFG = {
   cam: { fov: 55, minDist: 6, maxDist: 40, minPitch: 10, maxPitch: 75, yaw: 0, pitch: 20, dist: 10, focusHeight: 1.45, engageDelay: 1.5, engageOffset: 25 },
   hero: { walk: 1.7, run: 4.6, autoRunDist: 12, range: 0.5, damage: 24, cooldown: 1.05, regen: 6 },
   crew: { walk: 1.45, run: 3.9 },
-  raider: { walk: 1.6, run: 3.5, range: 0.95, brange: 1.15, damage: 9, bdamage: 12, cooldown: 1.45, scrap: [10, 16] },
-  gunner: { range: 15, damage: 8, cooldown: 0.85, leash: 26 },
+  raider: { walk: 1.6, run: 3.5, range: 0.95, brange: 1.15, damage: 9, bdamage: 12, cooldown: 1.45, scrap: [10, 16], crystals: [1, 2], crystalChance: 0.3, corpse: 2.3 },
+  // The Conqueror, an alien warlord that leads every `every`th wave. Its strikes come from its
+  // clips (manifest hitTime / meleeRange / aoe): a ground slam that hits everything round the
+  // impact, and a three-blow combo whose blows cleave everyone within `cleave` degrees of its
+  // front. clipDamage is per blow; structures (buildings, the tank) take bdamage. Below `enrage`
+  // of its HP it roars again, then moves 25% faster and strikes 40% sooner.
+  boss: { walk: 0.95, run: 0.95, range: 1.2, brange: 1.4, damage: 26, bdamage: 60, clipDamage: { attack_slam: 55, attack_combo: 26 }, cooldown: 1.5, cleave: 70, scrap: [120, 160], crystals: [5, 8], crystalChance: 1, corpse: 6, mass: 6, every: 5, spawnDist: 44, enrage: 0.5 },
+  // The squad: range and damage per shot, seconds between shots, and how far from its post (the
+  // gunner: from the turret) a soldier goes after a raider. The assault trooper swings his hammer
+  // at a raider that closes inside `close` metres (edge to edge). bolt = tracer style (fireBolt).
+  defense: {
+    gunner: { range: 15, damage: 8, cooldown: 0.85, leash: 26 },
+    recon: { range: 17, damage: 8, cooldown: 0.75, leash: 28 },
+    assault: { range: 13, damage: 9, cooldown: 0.9, leash: 28, close: 3.2, hammer: 26, hammerCooldown: 2.4 },
+    sniper: { range: 32, damage: 28, cooldown: 2.4, leash: 36, bolt: 'sniper' },
+  },
   turret: { range: 27, damage: 7, interval: 0.42, turnRate: 2.6 },
-  raid: { interval: 60, count: 4, spawnDist: 60, maxAlive: 12 },
+  // The battle tank: drive speed (m/s) and hull turn (rad/s); the turret's reach, damage per
+  // shell (half that to raiders within `splash` m of the impact), seconds between shells and turn
+  // rate; seconds until a wreck is repaired in the motor pool.
+  tank: { speed: 3.2, turn: 1.6, range: 24, damage: 16, splash: 1.8, interval: 1.1, turretTurn: 1.9, respawn: 25 },
+  // a wave is `count` raiders plus `grow` more for every wave before it (live raiders capped at maxAlive)
+  raid: { interval: 60, count: 6, grow: 1, spawnDist: 60, maxAlive: 12 },
   respawn: 5,
 };
 
@@ -80,6 +99,11 @@ const CREW_DEFS = [
   { role: 'gunner',    spots: [{ b: 'turret', side: 'back', off: 1.2 }, { b: 'turret', side: 'left', off: 0 }, { b: 'turret', side: 'right', off: -0.5 }] },
   { role: 'medic',     spots: [{ b: 'habitat', side: 'front', off: -1.2 }, { b: 'greenhouse', side: 'front', off: 1.4 }, { b: 'habitat', side: 'front', off: 1.6 }] },
   { role: 'commander', spots: [{ b: 'command', side: 'front', off: 0.8 }, { x: 0.8, z: -2.6, lx: 0, lz: -12 }, { b: 'command', side: 'front', off: -1.8 }] },
+  // Special forces walk the perimeter between raids. In a raid each holds a post on the north line
+  // (raids come from the north), clear of the tank's lane up the east walkway, and fights from it.
+  { role: 'assault', post: { x: -2.4, z: -18.6, lx: -2.4, lz: -40 }, spots: [{ x: -2.4, z: -18.6, lx: -2.4, lz: -40 }, { x: -5.9, z: -5.8, lx: -5.9, lz: -14 }, { x: -18.2, z: -13.4, lx: -30, lz: -24 }] },
+  { role: 'recon', post: { x: 9.6, z: -18.4, lx: 4, lz: -40 }, spots: [{ x: 18.2, z: -18.2, lx: 30, lz: -30 }, { x: 9.6, z: -18.4, lx: 4, lz: -40 }, { x: 18.0, z: 2.0, lx: 30, lz: 2 }] },
+  { role: 'sniper', post: { x: -10.6, z: -18.4, lx: 0, lz: -44 }, spots: [{ x: -10.6, z: -18.4, lx: 0, lz: -44 }, { x: -6.0, z: 6.0, lx: -6, lz: 14 }, { x: -18.3, z: 0.5, lx: -30, lz: 0.5 }] },
 ];
 const COVER_SPOTS = [{ x: -6.4, z: 14.5 }, { x: -6.6, z: 10.8 }, { x: -5.6, z: 12.6 }];
 const HERO_SPAWN = { x: 0.6, z: 1.8 };
@@ -95,8 +119,13 @@ const DEFAULT_MANIFEST = {
     medic: { name: 'Medic', model: 'crew_robot', height: 1.76, tint: '#2e3136', accent: '#d8dcd4', armor: '#25272b', hp: 110 },
     commander: { name: 'Commander', model: 'crew_robot', height: 1.9, tint: '#2e3136', accent: '#4f72a8', armor: '#25272b', hp: 170 },
     raider: { name: 'Raider', model: 'crew_robot', height: 2.0, tint: '#2a2220', accent: '#8a1a12', armor: '#1e1817', emissive: '#ff2a12', hp: 130 },
+    assault: { name: 'Assault', model: 'crew_robot', height: 1.9, tint: '#2e3136', accent: '#b8642a', armor: '#25272b', hp: 200 },
+    sniper: { name: 'Sniper', model: 'crew_robot', height: 1.8, tint: '#2e3136', accent: '#6f7d45', armor: '#25272b', hp: 120 },
+    recon: { name: 'Recon', model: 'crew_robot', height: 1.85, tint: '#2e3136', accent: '#4f8a8a', armor: '#25272b', hp: 150 },
+    conqueror: { name: 'The Conqueror', model: 'crew_robot', height: 2.8, tint: '#2a2220', accent: '#8a1a12', armor: '#1e1817', emissive: '#ff2a12', hp: 3000, radius: 0.8 },
   },
   buildings: {},
+  vehicles: {},
 };
 
 // =============================================================================
@@ -1658,6 +1687,7 @@ const CLIP_RULES = {
   walk: { pats: ['walk'], not: ['jump', 'back', 'left', 'right', 'strafe', 'turn'] },
   run: { pats: ['run', 'sprint', 'jog'], not: ['jump', 'back', 'left', 'right', 'strafe', 'turn', 'stop', 'start'] },
   attack: { pats: ['attack', 'punch', 'strike', 'slash', 'shoot', 'melee', 'swing'], not: [] },
+  melee: { pats: [], not: [] },   // a second, close-quarters attack (the assault trooper's hammer); manifest clips only
   death: { pats: ['death', 'die', 'dead'], not: [] },
   hit: { pats: ['hit', 'hurt', 'damage', 'impact'], not: ['attack'] },
   emote: { pats: ['wave', 'thumbsup', 'thumbs', 'yes', 'cheer', 'salute', 'victory', 'emote', 'dance'], not: [] },
@@ -1695,6 +1725,81 @@ function perClip(v, clipName, fallback) {
   if (typeof v === 'number') return v;
   if (v && typeof v === 'object' && typeof v[clipName] === 'number') return v[clipName];
   return fallback;
+}
+// When a strike's blows land (seconds into the clip, ascending): hitTime may be one number, a
+// list (one entry per blow: the Conqueror's combo lands three), or either of those per clip.
+function hitTimes(v, clipName, fallback) {
+  const x = typeof v === 'number' || Array.isArray(v) ? v : v && typeof v === 'object' ? v[clipName] : undefined;
+  const list = (Array.isArray(x) ? x : [x]).filter((n) => typeof n === 'number' && n >= 0).sort((a, b) => a - b);
+  return list.length ? list : [fallback];
+}
+// Per-clip manifest values (hitTime, meleeRange, aoe) are keyed by the rig's real clip names, so
+// a key written the way the clips map is ("Attack_Slam", "mixamo.com|attack_slam") still applies.
+// Keys that match no clip are reported instead of silently ignored.
+function normalizeClipKeys(key, def, clips) {
+  const out = { ...def };
+  for (const k of ['hitTime', 'meleeRange', 'aoe']) {
+    const v = def[k];
+    if (!v || typeof v !== 'object' || Array.isArray(v)) continue;
+    out[k] = {};
+    for (const [name, val] of Object.entries(v)) {
+      const c = clipByName(clips, name);
+      if (c) out[k][c.name] = val;
+      else console.warn(`[LL] character ${key}: ${k} names clip "${name}", which ${def.file} does not have.`);
+    }
+  }
+  return out;
+}
+
+// Root motion. Clips named in the manifest's rootMotion travel across the floor (the assault
+// trooper's blown-back death, the Conqueror's lunging combo). Their hips' horizontal travel is
+// taken out of the clip, so the rig stays over its root, and kept as a curve that Unit.update
+// moves the unit by instead, where collision can stop it. The curve is in the rig's root space
+// (native units, relative to the clip's first frame).
+function extractRootMotion(key, root, clips, def) {
+  const out = new Map();
+  const names = Array.isArray(def.rootMotion) ? def.rootMotion : def.rootMotion ? [def.rootMotion] : [];
+  if (!names.length) return out;
+  const hips = findBone(root, [/hips$/i, /pelvis$/i]);
+  if (!hips || !hips.parent) { console.warn(`[LL] character ${key}: no hips bone, so rootMotion is ignored.`); return out; }
+  root.updateMatrixWorld(true);
+  const M = new THREE.Matrix4().copy(root.matrixWorld).invert().multiply(hips.parent.matrixWorld), Mi = M.clone().invert();
+  const v = new THREE.Vector3();
+  for (const n of names) {
+    const clip = clipByName(clips, n);
+    const tr = clip && clip.tracks.find((t) => t.name === hips.name + '.position');
+    if (!tr || tr.values.length !== tr.times.length * 3) {
+      console.warn(`[LL] character ${key}: rootMotion clip "${n}" ${!clip ? 'is not in ' + def.file : 'has no linear hips position track'}; it plays in place.`);
+      continue;
+    }
+    const vals = tr.values, K = tr.times.length;
+    const dx = new Float32Array(K), dz = new Float32Array(K);
+    v.fromArray(vals, 0).applyMatrix4(M);
+    const x0 = v.x, z0 = v.z;
+    for (let i = 0; i < K; i++) {
+      v.fromArray(vals, i * 3).applyMatrix4(M);
+      dx[i] = v.x - x0; dz[i] = v.z - z0;
+      v.x = x0; v.z = z0;
+      v.applyMatrix4(Mi).toArray(vals, i * 3);
+    }
+    out.set(clip, { times: Float32Array.from(tr.times), dx, dz });
+    console.info(`[LL] character ${key}: ${clip.name} moves the unit ${Math.hypot(dx[K - 1], dz[K - 1]).toFixed(2)} native units (root motion).`);
+  }
+  return out;
+}
+function sampleRootMotion(rm, t, out) {
+  const T = rm.times, n = T.length;
+  let i = 0, f = 0;
+  if (t >= T[n - 1]) i = n - 1;
+  else if (t > T[0]) {
+    let lo = 0, hi = n - 1;
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (T[m] <= t) lo = m; else hi = m; }
+    i = lo; f = (t - T[lo]) / (T[hi] - T[lo] || 1);
+  }
+  const j = Math.min(i + 1, n - 1);
+  out.x = rm.dx[i] + (rm.dx[j] - rm.dx[i]) * f;
+  out.z = rm.dz[i] + (rm.dz[j] - rm.dz[i]) * f;
+  return out;
 }
 
 // State -> clip. An emote override list is kept whole (units pick one); an attack override
@@ -1875,9 +1980,12 @@ async function loadCharacterProto(key, def) {
   const gltf = await loadGLTF(ASSET_BASE + def.file);
   const root = gltf.scene;
   const clips = gltf.animations || [];
+  def = normalizeClipKeys(key, def, clips);
   const map = mapClips(clips, def.clips || {});
-  // the standing pose the rig is measured in (first frame): its idle, else its walk
-  const stand = map.idle || map.walk || map.run;
+  // the standing pose the rig is measured in (first frame): the manifest's heightPose clip (a rig
+  // whose idle kneels, such as the sniper's, is measured standing in its walk), else its idle,
+  // else its walk
+  const stand = (def.heightPose && clipByName(clips, def.heightPose)) || map.idle || map.walk || map.run;
   if (!map.idle) {
     // idlePose: the clip whose first frame a rig without an idle clip stands in (default: walk)
     const src = (def.idlePose && clipByName(clips, def.idlePose)) || map.walk || map.run;
@@ -1895,7 +2003,10 @@ async function loadCharacterProto(key, def) {
   const baked = bakeClipData(root, map, def, nativeHeight);
   // the frame the gunner holds while aiming: the manifest's aimTime, else the hand's full reach
   const attackPeak = !map.attack ? 0 : def.aimTime > 0 ? Math.min(def.aimTime, map.attack.duration) : attackPeakTime(root, map.attack, def);
-  const proto = { key, def, scene: root, clips, map, ground: baked.ground, stride: baked.stride, nativeHeight, minY: ext.min, attackPeak };
+  const rootMotion = extractRootMotion(key, root, clips, def);
+  // aimYawDeg: how far the aim clip turns the body to its left (the sniper's side shot turns 90 deg),
+  // so the unit faces that much right of its target and the held aim points at it
+  const proto = { key, def, scene: root, clips, map, ground: baked.ground, stride: baked.stride, nativeHeight, minY: ext.min, attackPeak, rootMotion, aimYaw: (def.aimYawDeg || 0) * DEG };
   const sm = (v) => (v ? (v * (def.height || 1.8) / nativeHeight).toFixed(2) : 'n/a');
   console.info(`[LL] character ${key}: native height ${nativeHeight.toFixed(2)}, clips ${describeClips(map)}, stride walk ${sm(baked.stride.walk)} / run ${sm(baked.stride.run)} m/s at ${def.height || 1.8} m (contact ${baked.feet ? baked.feet.join('+') : 'not found'})`);
   const missing = ['walk', 'death'].filter((k) => !map[k]);
@@ -1912,7 +2023,7 @@ function findBone(model, patterns) {
 }
 
 let unitSeq = 0;
-const _steer = { x: 0, z: 0 };
+const _steer = { x: 0, z: 0 }, _rm0 = { x: 0, z: 0 }, _rm1 = { x: 0, z: 0 };
 class Unit {
   constructor(spec) {
     this.id = spec.id || `${spec.role}-${++unitSeq}`;
@@ -1952,7 +2063,11 @@ class Unit {
     this.refWalk = ref.walk ? ref.walk * hs : st.walk ? st.walk * s : 1.2 * hs;
     this.refRun = ref.run ? ref.run * hs : st.run ? st.run * s : 3.0 * hs;
     this.walkSpeed = spec.walk; this.runSpeed = spec.run;
-    this.radius = 0.44 * hs;
+    this.radius = spec.radius || 0.44 * hs;
+    // stats: the CFG block a raider fights by (CFG.raider, CFG.boss); mass: how hard it is to
+    // shove (knockback and crowd separation; the Conqueror outweighs a soldier six to one)
+    this.stats = spec.stats || null; this.mass = spec.mass || 1; this.isBoss = !!spec.boss;
+    this.aimYaw = proto.aimYaw || 0; this.rmT = 0; this.rifle = null; this.sidearm = null;
     this.maxHp = this.hp = spec.hp;
     this.alive = true; this.active = true;
     this.deadT = 0; this.respawnT = 0; this.fade = 1;
@@ -1969,7 +2084,8 @@ class Unit {
     this.cloth = []; this.clothT = (unitSeq * 1.37) % TAU; this.clothLean = 0;
     this.torso = findBone(this.model, [/^torso$/i, /spine2$/i, /upperchest/i, /chest/i, /spine1$/i, /spine$/i]);
     this.pick = new THREE.Mesh(PICK_CYL, PICK_MAT);
-    this.pick.scale.set(1, this.height, 1); this.pick.position.y = this.height / 2;
+    const rs = Math.max(1, this.radius / 0.44);   // a wider body (the Conqueror) gets a wider click target
+    this.pick.scale.set(rs, this.height, rs); this.pick.position.y = this.height / 2;
     this.pick.userData.unit = this; this.pick.name = 'pick_' + this.id;
     this.root.add(this.pick);
     this.play('idle', 0);
@@ -2041,6 +2157,7 @@ class Unit {
     if (this.cur === a && !once && a.loop === THREE.LoopRepeat && a.isRunning()) { this.state = state; return true; }
     a.enabled = true;
     a.reset();
+    this.rmT = 0;   // root motion is measured from the clip's start
     a.setEffectiveTimeScale(timeScale);
     a.setEffectiveWeight(1);
     if (once) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; }
@@ -2072,37 +2189,46 @@ class Unit {
     return v == null ? fallback : v * this.height / (this.proto.def.height || 1.8);
   }
   // The unit is rooted for the clip's length only (no tail). The hit lands at the manifest's
-  // hitTime for that clip (one value or per clip), else at hitDelay. Without an attack clip the
-  // hit still lands on a timer and the unit keeps its current animation.
+  // hitTime for that clip (one value or per clip), else at hitDelay; a list of times lands one
+  // blow at each (pendingHit.next holds the gaps). aoe (manifest, metres, per clip) makes the
+  // blow a ground slam; opts.cleave (degrees) makes each blow strike everyone in that arc.
+  // Without an attack clip the hit still lands on a timer and the unit keeps its animation.
   attack(target, dmg, hitDelay, opts = {}) {
     const ts = opts.ts || 1;
     const a = this.nextAttack;
     const range = this.meleeRange(null);
+    let times = [hitDelay], aoe = 0, clip = '';
     if (a) {
-      hitDelay = perClip(this.proto.def.hitTime, a.getClip().name, hitDelay);
+      const def = this.proto.def;
+      clip = a.getClip().name;
+      times = hitTimes(def.hitTime, clip, hitDelay);
+      aoe = perClip(def.aoe, clip, 0) * this.height / (def.height || 1.8);
       this.play('attack', 0.12, { once: true, timeScale: ts, action: a });
       this.oneShotT = a.getClip().duration / ts;
     } else this.oneShotT = hitDelay / ts + 0.25;
     this.oneShot = 'attack';
-    this.pendingHit = { t: hitDelay / ts, target, dmg, ranged: !!opts.ranged, range };
+    this.pendingHit = { t: times[0] / ts, target, dmg, ranged: !!opts.ranged, bolt: opts.bolt, range, aoe, cleave: opts.cleave || 0, clip,
+      next: times.slice(1).map((x, i) => (x - times[i]) / ts) };
     this.pickAttack();
   }
   // Ranged attack: raise the arm to the attack clip's full-reach frame and hold it there while
   // firing (the clip is a punch: played through, it read as punching the air). Follow-up shots
-  // while the pose is held just extend the hold.
-  aimShot(target, dmg, hold) {
+  // while the pose is held just extend the hold. bolt: the tracer style (fireBolt).
+  aimShot(target, dmg, hold, bolt) {
     const a = this.actions.attack, peak = this.proto.attackPeak;
-    if (!a || !(peak > 0)) { this.attack(target, dmg, 0.3, { ranged: true, ts: 1.4 }); return; }
+    if (!a || !(peak > 0)) { this.attack(target, dmg, 0.3, { ranged: true, ts: 1.4, bolt }); return; }
     if (this.oneShot === 'aim' && this.cur === a) {
       this.oneShotT = hold;
-      this.pendingHit = { t: 0.04, target, dmg, ranged: true };
+      this.pendingHit = { t: 0.04, target, dmg, ranged: true, bolt };
       return;
     }
     const ts = 1.6;
     this.play('attack', 0.12, { once: true, timeScale: ts });
     this.aimPeak = peak;
     this.oneShot = 'aim'; this.oneShotT = peak / ts + hold;
-    this.pendingHit = { t: peak / ts, target, dmg, ranged: true };
+    // the first shot waits for the arm to come up: an aim frame early in the clip (the gunner's
+    // is 0.1 s) would otherwise fire inside the 0.12 s blend, from a gun still pointing down
+    this.pendingHit = { t: Math.max(peak / ts, 0.17), target, dmg, ranged: true, bolt };
   }
   emote(i = -1) {
     if (!this.emotes.length || !this.alive) return;
@@ -2142,10 +2268,12 @@ class Unit {
       if (m.transparent !== tr) { m.transparent = tr; m.needsUpdate = true; }
     }
   }
-  // Hit reaction: a short knockback along the hit, plus the rig's hit clip when it has one or a
-  // procedural torso flinch when it doesn't.
-  react(hx, hz) {
-    this.knockX = hx * 1.8; this.knockZ = hz * 1.8;
+  // Hit reaction: a short knockback along the hit (knock scales it: a ground slam throws harder;
+  // mass resists it), plus the rig's hit clip when it has one or a procedural torso flinch when
+  // it doesn't.
+  react(hx, hz, knock = 1) {
+    const k = 1.8 * knock / this.mass;
+    this.knockX = hx * k; this.knockZ = hz * k;
     if (this.actions.hit && this.oneShot !== 'attack' && this.oneShot !== 'aim') {
       this.play('hit', 0.08, { once: true });
       this.oneShot = 'hit'; this.oneShotT = this.actions.hit.getClip().duration;
@@ -2213,7 +2341,15 @@ class Unit {
     // the same slowed clock, so a struck raider's swing still lands when its weapon comes down
     const adt = this.hitstop > 0 ? dt * 0.05 : dt;
     if (this.hitstop > 0) this.hitstop -= dt;   // one set by this frame's hit starts next frame
-    if (this.pendingHit) { this.pendingHit.t -= adt; if (this.pendingHit.t <= 0) { const h = this.pendingHit; this.pendingHit = null; if (this.alive) resolveHit(this, h); } }
+    if (this.pendingHit) {
+      this.pendingHit.t -= adt;
+      if (this.pendingHit.t <= 0) {
+        const h = this.pendingHit;
+        // a multi-blow strike queues its next blow (carrying this frame's overshoot) before this one resolves
+        this.pendingHit = h.next && h.next.length ? { ...h, t: h.t + h.next[0], next: h.next.slice(1) } : null;
+        if (this.alive) resolveHit(this, h);
+      }
+    }
 
     // locomotion / one-shot animation selection
     if (this.alive) {
@@ -2247,6 +2383,26 @@ class Unit {
     const a = this.cur;
     if (this.oneShot === 'aim' && a && a === this.actions.attack && a.timeScale !== 0 && a.time >= this.aimPeak) {
       a.time = this.aimPeak; a.setEffectiveTimeScale(0); this.mixer.update(0);   // hold the aim
+    }
+    // root motion (manifest rootMotion clips): the clip's travel since last frame moves the unit
+    const rm = a && this.proto.rootMotion.size ? this.proto.rootMotion.get(a.getClip()) : null;
+    if (rm) {
+      const t = a.time;
+      if (t > this.rmT) {
+        sampleRootMotion(rm, this.rmT, _rm0); sampleRootMotion(rm, t, _rm1);
+        const lx = (_rm1.x - _rm0.x) * this.scale, lz = (_rm1.z - _rm0.z) * this.scale;
+        const th = this.yaw + this.model.rotation.y, c = Math.cos(th), sn = Math.sin(th);
+        p.x += lx * c + lz * sn; p.z += -lx * sn + lz * c;
+        // the living are kept out of walls by separateUnits; a body thrown back stops at them here
+        if (!this.alive) { collideWithObstacles(p, this.radius * 0.5); if (tank) tank.pushOut(p, this.radius * 0.5); clampToWorld(p); }
+      }
+      this.rmT = t;
+    }
+    // the assault trooper's hammer is in his hand only while he swings it; his rifle the rest of the time
+    if (this.sidearm) {
+      const melee = this.alive && this.oneShot === 'attack' && a === this.actions.melee;
+      this.sidearm.visible = melee;
+      if (this.rifle) this.rifle.visible = !melee;
     }
     if (this.flinchT >= 0) this.applyFlinch(dt);
     if (this.tipT >= 0) { this.tipT += dt; this.model.rotation.x = -Math.PI / 2 * smoothstep(0, 0.55, this.tipT); }
@@ -2412,10 +2568,15 @@ function dressUnit(u) {
     const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.08 * H, 0.04 * H, 0.04 * H), MAT.EMI_amber);
     lamp.position.set(-0.13 * H, hp.y + 0.1 * H, hp.z + 0.16 * H);
     attachToBone(u, head, lamp);
-  } else if (u.role === 'gunner') {
-    attachRifle(u);
   }
-  if (u.proto.def.weapon === 'maul') attachMaul(u);
+  // weapons (manifest weapon / sidearm); a gunner on the stand-in rig still gets his rifle
+  const def = u.proto.def;
+  if (def.weapon === 'rifle' || (!def.weapon && u.role === 'gunner')) attachRifle(u, def.rifleLength);
+  if (def.weapon === 'maul') u.weapon = attachMaul(u);
+  if (def.sidearm === 'hammer' && u.actions.melee) {
+    const h = attachMaul(u, 'hammer');
+    if (h) { h.visible = false; u.sidearm = h; }
+  }
 }
 
 // A raider's maul (manifest weapon: "maul"), so the overhead smash reaches a target: gripped
@@ -2434,13 +2595,13 @@ function bindWorld(model, bone) {   // a bone's bind-pose (T-pose) world matrix,
   });
   return out;
 }
-function attachMaul(u) {
+function attachMaul(u, name = 'maul') {
   const hand = u.hand, m = u.model;
-  if (!hand) return;
+  if (!hand) return null;
   const H = u.height;
   u.root.updateMatrixWorld(true);
   const hb = bindWorld(m, hand);
-  if (!hb) return;
+  if (!hb) return null;
   const tip = findBone(m, [/righthandmiddle\d$/i, /right.*middle/i]);
   const tb = tip && bindWorld(m, tip);
   const hp = new THREE.Vector3().setFromMatrixPosition(hb);
@@ -2458,20 +2619,22 @@ function attachMaul(u) {
   k.box('hazard_yellow', 0.09 * H, 0.025 * H, 0.105 * H, 0, 0.045 * H, 0.4 * H);                   // bands
   k.box('hazard_yellow', 0.09 * H, 0.025 * H, 0.105 * H, 0, -0.045 * H, 0.4 * H);
   k.box('steel_dark', 0.035 * H, 0.035 * H, 0.06 * H, 0, 0, -0.1 * H);                              // pommel
-  const maul = new THREE.Group(); maul.name = 'maul';
+  const maul = new THREE.Group(); maul.name = name;
   k.build(maul);
   maul.traverse((o) => { if (o.isMesh) o.castShadow = true; });
   // haft along +Z (the unit's forward) through the fist, expressed in the hand's bind frame
   new THREE.Matrix4().copy(hb).invert().multiply(new THREE.Matrix4().makeTranslation(grip.x, grip.y, grip.z))
     .decompose(maul.position, maul.quaternion, maul.scale);
   hand.add(maul);
-  u.weapon = maul;
+  return maul;
 }
 
-// The gunner's rifle: fitted to the hand while the rig is posed at the attack clip's full-reach
-// frame, pointing straight ahead, so whenever he holds that pose (Unit.aimShot) it aims forward.
-// Bolts leave from its muzzle.
-function attachRifle(u) {
+// A rifle (manifest weapon: "rifle"): fitted to the hand while the rig is posed at the attack
+// clip's aim frame, pointing at the target, so whenever the unit holds that pose (Unit.aimShot) it
+// aims true: straight ahead, or aimYawDeg to the left for a clip that turns the body (the sniper's
+// side shot). length: overall length as a fraction of the unit's height (manifest rifleLength;
+// 0.62 by default); a long rifle (the sniper's) gets a scope. Bolts leave from its muzzle.
+function attachRifle(u, length) {
   const a = u.actions.attack, peak = u.proto.attackPeak;
   if (!u.hand || !a || !(peak > 0)) return;
   const H = u.height;
@@ -2482,19 +2645,25 @@ function attachRifle(u) {
   u.root.updateMatrixWorld(true);
   const hp = u.hand.getWorldPosition(new THREE.Vector3());
   const k = new Kit((n) => MAT[n]);
-  const L = 0.62 * H;
+  const L = (length > 0 ? length : 0.62) * H;
   k.box('steel_dark', 0.06 * H, 0.08 * H, L * 0.62, 0, 0, L * 0.12);                 // receiver
   k.box('steel_rust', 0.05 * H, 0.07 * H, L * 0.22, 0, -0.01 * H, -L * 0.24);      // stock
   k.box('steel_dark', 0.035 * H, 0.1 * H, 0.05 * H, 0, -0.07 * H, L * 0.02);        // grip / magazine
   k.cyl('steel_dark', 0.016 * H, L * 0.4, 0, 0.012 * H, L * 0.6, { rx: Math.PI / 2, seg: 8 });   // barrel
   k.box('EMI_amber', 0.012 * H, 0.012 * H, L * 0.2, 0.032 * H, 0.02 * H, L * 0.1);  // sight strip
+  if (L > 0.75 * H) {   // marksman's rifle: a scope over the receiver, a cyan lens at its rear
+    k.cyl('steel_dark', 0.022 * H, L * 0.26, 0, 0.068 * H, L * 0.14, { rx: Math.PI / 2, seg: 10 });
+    k.cyl('EMI_cyan', 0.017 * H, 0.008 * H, 0, 0.068 * H, L * 0.008, { rx: Math.PI / 2, seg: 10 });
+    k.box('steel_dark', 0.02 * H, 0.04 * H, 0.03 * H, 0, 0.044 * H, L * 0.14);
+  }
   const rifle = new THREE.Group(); rifle.name = 'rifle';
   k.build(rifle);
   rifle.position.set(hp.x, hp.y + 0.01 * H, hp.z);
+  rifle.rotation.y = u.aimYaw;   // dressUnit runs with the unit unturned, so this is its own frame
   const muzzle = new THREE.Object3D(); muzzle.name = 'rifle_muzzle'; muzzle.position.set(0, 0.012 * H, L * 0.81);
   rifle.add(muzzle);
   attachToBone(u, u.hand, rifle);
-  u.muzzle = muzzle;
+  u.muzzle = muzzle; u.rifle = rifle;
   a.stop();
   u.cur = null;
   u.play('idle', 0);
@@ -2504,28 +2673,37 @@ function attachRifle(u) {
 // =============================================================================
 // 10. EFFECTS (tracer bolts, flashes, sparks, ground rings)
 // =============================================================================
-// Tracers sized to read at 15-25 m (the old 7 cm bolts were 1-2 px wide), each with a glow sprite at its head.
-const BOLT_GEO = { turret: new THREE.BoxGeometry(0.2, 0.2, 2.4), gunner: new THREE.BoxGeometry(0.09, 0.09, 1.5) };
-const fx = { bolts: [], flashes: [], sparks: [], smoke: [], pings: [], pingT: -1, moveRing: null, targetRing: null, bldFrame: null, moveRingT: 0, flashLightT: 0, glowMats: null };
+// Tracer styles, sized to read at 15-25 m (the old 7 cm bolts were 1-2 px wide), each with a glow
+// sprite at its head: size (m), core and glow colours, glow position and size, speed (m/s), the
+// muzzle flash [colour, start size, end size, seconds], the muzzle light, and impact (flash scale).
+const BOLT = {
+  turret: { size: [0.2, 0.2, 2.4], color: 0xffb35a, glow: 0xffa040, glowZ: 1.15, glowS: 1.2, speed: 72, flash: [0xffb050, 0.9, 2.4, 0.15], light: 26, impact: 1 },
+  gunner: { size: [0.09, 0.09, 1.5], color: 0xfff0a8, glow: 0xfff0b0, glowZ: 0.7, glowS: 0.55, speed: 60, flash: [0xfff0b0, 0.45, 0.8, 0.08], light: 8, impact: 1 },
+  // the sniper's round: a thin, fast, white-hot streak with a cold cyan glow
+  sniper: { size: [0.05, 0.05, 3.2], color: 0xeefcff, glow: 0xa8ecff, glowZ: 1.55, glowS: 0.6, speed: 130, flash: [0xe0f8ff, 0.5, 1.6, 0.1], light: 12, impact: 1.1 },
+  // the tank's shell: short, fat and slow, with a big flash at both ends
+  tank: { size: [0.3, 0.3, 2.0], color: 0xff9a48, glow: 0xff7a30, glowZ: 0.95, glowS: 1.6, speed: 62, flash: [0xffa050, 1.3, 3.4, 0.18], light: 34, impact: 2 },
+};
+const fx = { bolts: [], flashes: [], sparks: [], smoke: [], pings: [], shocks: [], pingT: -1, moveRing: null, targetRing: null, bldFrame: null, moveRingT: 0, flashLightT: 0 };
 const frng = mulberry32(555);   // cosmetic randomness (smoke, steam), kept off the gameplay stream
 
 function makeFx() {
-  const boltMats = {
-    turret: new THREE.MeshBasicMaterial({ color: 0xffb35a, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }),
-    gunner: new THREE.MeshBasicMaterial({ color: 0xfff0a8, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }),
-  };
   const glow = (color) => new THREE.SpriteMaterial({ map: TEX.glow, color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
-  fx.glowMats = { turret: glow(0xffa040), gunner: glow(0xfff0b0) };
+  for (const s of Object.values(BOLT)) {
+    s.geo = new THREE.BoxGeometry(...s.size);
+    s.mat = new THREE.MeshBasicMaterial({ color: s.color, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+    s.glowMat = glow(s.glow);
+  }
   for (let i = 0; i < 40; i++) {
-    const mesh = new THREE.Mesh(BOLT_GEO.turret, boltMats.turret);
+    const mesh = new THREE.Mesh(BOLT.turret.geo, BOLT.turret.mat);
     mesh.visible = false; mesh.frustumCulled = false; mesh.name = 'bolt';
-    const head = new THREE.Sprite(fx.glowMats.turret);
+    const head = new THREE.Sprite(BOLT.turret.glowMat);
     head.position.z = 1.15; head.scale.setScalar(1.2); head.renderOrder = 3;
     mesh.add(head);
     scene.add(mesh);
-    fx.bolts.push({ mesh, glow: head, active: false, pos: new THREE.Vector3(), from: new THREE.Vector3(), aim: new THREE.Vector3(), target: null, dmg: 0, speed: 70, life: 0, src: null, mats: boltMats });
+    fx.bolts.push({ mesh, glow: head, active: false, pos: new THREE.Vector3(), from: new THREE.Vector3(), aim: new THREE.Vector3(), target: null, dmg: 0, speed: 70, life: 0, src: null, style: BOLT.turret, splash: 0 });
   }
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 64; i++) {
     const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: TEX.smoke, color: 0x888888, transparent: true, depthWrite: false, opacity: 0 }));
     s.visible = false; s.renderOrder = 2; s.name = 'smoke'; scene.add(s);
     fx.smoke.push({ s, active: false, t: 0, dur: 1, s0: 1, s1: 2, op: 0.5, vel: new THREE.Vector3() });
@@ -2567,6 +2745,18 @@ function makeFx() {
     const m = new THREE.Mesh(pingGeo, ringMat(0xff3a22, 0));
     m.visible = false; m.renderOrder = 4; m.name = 'raid_ping'; scene.add(m); fx.pings.push(m);
   }
+  // Shock rings: the Conqueror's ground slam, racing out over the deck to the edge of its reach.
+  const shockGeo = new THREE.RingGeometry(0.8, 1, 56).rotateX(-Math.PI / 2);
+  for (let i = 0; i < 4; i++) {
+    const m = new THREE.Mesh(shockGeo, ringMat(0xff6a30, 0));
+    m.visible = false; m.renderOrder = 4; m.name = 'shock_ring'; scene.add(m);
+    fx.shocks.push({ m, active: false, t: 0, dur: 0.5, r: 2.6 });
+  }
+}
+function spawnShock(x, z, r, dur = 0.5) {
+  const s = fx.shocks.find((o) => !o.active) || fx.shocks[0];
+  s.active = true; s.t = 0; s.dur = dur; s.r = r;
+  s.m.position.set(x, standY(x, z) + 0.08, z); s.m.scale.setScalar(0.3); s.m.visible = true;
 }
 
 function spawnSmoke(pos, n, color, s0, s1, dur, rise, spread = 0.7, opacity = 0.5) {
@@ -2600,23 +2790,23 @@ function pulseLight(pos, color, intensity) {
   flashLight.position.copy(pos); flashLight.color.set(color);
   flashLight.intensity = Math.max(flashLight.intensity, intensity);
 }
-function fireBolt(from, target, dmg, src) {
+// style: a BOLT key (the turret's, the squad's rifles, the sniper's, the tank's). splash: metres
+// round the impact in which other raiders take half the damage (the tank's shell).
+function fireBolt(from, target, dmg, style = 'gunner', splash = 0) {
   const b = fx.bolts.find((o) => !o.active);
   if (!b) return;
-  const tur = src === 'turret';
-  b.active = true; b.pos.copy(from); b.from.copy(from); b.target = target; b.dmg = dmg; b.src = src; b.life = 1.6;
-  b.speed = tur ? 72 : 60;
+  const S = BOLT[style] || BOLT.gunner;
+  b.active = true; b.pos.copy(from); b.from.copy(from); b.target = target; b.dmg = dmg; b.src = style; b.style = S; b.splash = splash; b.life = 1.6;
+  b.speed = S.speed;
   target.chest(b.aim);
-  b.mesh.geometry = tur ? BOLT_GEO.turret : BOLT_GEO.gunner;
-  b.mesh.material = tur ? b.mats.turret : b.mats.gunner;
-  b.glow.material = tur ? fx.glowMats.turret : fx.glowMats.gunner;
-  b.glow.position.z = tur ? 1.15 : 0.7; b.glow.scale.setScalar(tur ? 1.2 : 0.55);
+  b.mesh.geometry = S.geo; b.mesh.material = S.mat; b.glow.material = S.glowMat;
+  b.glow.position.z = S.glowZ; b.glow.scale.setScalar(S.glowS);
   b.mesh.visible = true; b.mesh.position.copy(from);
   _v1.subVectors(b.aim, from);
   if (_v1.lengthSq() > 1e-8) b.mesh.quaternion.setFromUnitVectors(ZAXIS, _v1.normalize());
   // turret: a 2.4 m muzzle flash held for 0.15 s (the old 0.08 s flash was gone in two frames)
-  spawnFlash(from, tur ? 0xffb050 : 0xfff0b0, tur ? 0.9 : 0.45, tur ? 2.4 : 0.8, tur ? 0.15 : 0.08);
-  pulseLight(from, 0xffa040, tur ? 26 : 8);
+  spawnFlash(from, S.flash[0], S.flash[1], S.flash[2], S.flash[3]);
+  pulseLight(from, 0xffa040, S.light);
 }
 function updateFx(dt) {
   for (const b of fx.bolts) {
@@ -2627,13 +2817,21 @@ function updateFx(dt) {
     b.life -= dt;
     if (d <= step || b.life <= 0) {
       if (d <= step) {
-        spawnFlash(b.aim, 0xffa050, 0.4, 1.7, 0.22);
-        spawnSparks(b.aim, 4, 0xffc070, 4.5);
+        const im = b.style.impact;
+        spawnFlash(b.aim, 0xffa050, 0.4 * im, 1.7 * im, 0.22);
+        spawnSparks(b.aim, Math.round(4 * im), 0xffc070, 4.5);
         // the impact light sits 0.8 m back along the bolt so it warms the target's front
         // instead of blowing its dome out to white at point-blank range
         _v2.subVectors(b.from, b.aim).setY(0).normalize();
-        pulseLight(_v2.multiplyScalar(0.8).add(b.aim), 0xff9a40, 6);
+        pulseLight(_v2.multiplyScalar(0.8).add(b.aim), 0xff9a40, 6 * im);
         if (b.target && b.target.alive) damageUnit(b.target, b.dmg, b.src, b.from.x, b.from.z);
+        if (b.splash > 0) {
+          spawnSmoke(b.aim, 3, 0x4a423c, 0.5, 2.2, 1.1, 0.6, 1.4, 0.45);
+          for (const r of raiders) {
+            if (r === b.target || !r.active || !r.alive) continue;
+            if (Math.hypot(r.pos.x - b.aim.x, r.pos.z - b.aim.z) - r.radius <= b.splash) damageUnit(r, b.dmg * 0.5, b.src, b.aim.x, b.aim.z);
+          }
+        }
       }
       b.active = false; b.mesh.visible = false; b.target = null;
       continue;
@@ -2687,6 +2885,14 @@ function updateFx(dt) {
     });
     if (end) fx.pingT = -1;
   }
+  for (const s of fx.shocks) {
+    if (!s.active) continue;
+    s.t += dt;
+    const k = s.t / s.dur;
+    if (k >= 1) { s.active = false; s.m.visible = false; continue; }
+    s.m.scale.setScalar(0.3 + (s.r - 0.3) * Math.sqrt(k));
+    s.m.material.opacity = 0.95 * (1 - k);
+  }
   flashLight.intensity = Math.max(0, flashLight.intensity - dt * 160);
   if (fx.moveRing.visible) {
     fx.moveRingT += dt;
@@ -2698,6 +2904,7 @@ function updateFx(dt) {
   }
   if (fx.targetRing.visible && selectedRaider) {
     fx.targetRing.position.set(selectedRaider.pos.x, selectedRaider.pos.y + 0.03, selectedRaider.pos.z);
+    fx.targetRing.scale.setScalar(Math.max(1, selectedRaider.radius / 0.44));   // round the Conqueror's wider stance
     fx.targetRing.rotation.y += dt * 1.4;
   }
   if (fx.bldFrame.visible) fx.bldFrame.material.opacity = 0.55 + 0.3 * Math.sin(simTime * 4);
@@ -2940,7 +3147,11 @@ function renderHud() {
   // damaged, selected or under attack, just above the roof.
   for (const u of allUnits) {
     if (!u.active || !u.alive) { hidePlate(u.plate); continue; }
-    queuePlate(u.plate, u.pos.x, u.pos.y + u.height + 0.32, u.pos.z, u.hp / u.maxHp, u === selectedRaider ? 'sel' : '', u.kind === 'crew' ? 25 : 46);
+    queuePlate(u.plate, u.pos.x, u.pos.y + u.height + 0.32, u.pos.z, u.hp / u.maxHp, u === selectedRaider ? 'sel' : '', u.isBoss ? 80 : u.kind === 'crew' ? 25 : 46);
+  }
+  if (tank) {
+    if (!tank.alive) hidePlate(tank.plate);
+    else queuePlate(tank.plate, tank.pos.x, tank.pos.y + tank.height + 0.35, tank.pos.z, tank.hp / tank.maxHp, '', 46);
   }
   for (const b of buildings) {
     const show = b.hp < b.maxHp || b === cardBuilding || simTime - b.lastHit < 4;
@@ -3335,30 +3546,69 @@ function nearestRaider(x, z, maxD) {
   return best;
 }
 
+// The raider nearest to u among those within `leash` of the anchor (a soldier's post, the turret).
+function defenderTarget(u, ax, az, leash) {
+  let best = null, bd = Infinity;
+  for (const r of raiders) {
+    if (!r.active || !r.alive || Math.hypot(r.pos.x - ax, r.pos.z - az) > leash) continue;
+    const d = dist2D(u.pos, r.pos);
+    if (d < bd) { bd = d; best = r; }
+  }
+  return best;
+}
+// A soldier in a raid (CFG.defense, per role). He takes the nearest raider within `leash` of his
+// post (the gunner, who has none: of the turret), closes to his range and fires from his held aim
+// pose; the assault trooper switches to his hammer for a raider inside `close`. With no raider in
+// reach a soldier with a post runs to it and holds it facing out; returns false (no post, no
+// target) to send the gunner back to his rounds.
+function defend(u, dt) {
+  const D = CFG.defense[u.role];
+  const post = u.def.post ? spotPos(u.def.post) : null, tb = buildingById.turret;
+  const ax = post ? post.x : tb ? tb.x : u.pos.x, az = post ? post.z : tb ? tb.z : u.pos.z;
+  const r = defenderTarget(u, ax, az, D.leash);
+  if (!r) {
+    if (!post) return false;
+    if (u.oneShot === 'aim') u.oneShot = null;
+    if (u.job !== 'post') { u.job = 'post'; u.goTo(post.x, post.z, 'run'); }
+    else if (u.arrived() && u.speed < 0.1) u.faceTo(post.lx, post.lz);
+    return true;
+  }
+  u.job = 'engage';
+  const gap = dist2D(u.pos, r.pos) - u.radius - r.radius;   // edge to edge
+  if (D.close && u.actions.melee && gap <= D.close) {
+    if (u.oneShot === 'aim') u.oneShot = null;
+    u.nextAttack = u.actions.melee;   // so meleeRange and attack use the hammer swing
+    if (u.oneShot === 'attack') return true;   // mid-swing
+    if (gap > u.meleeRange(0.5)) {
+      u.repath -= dt;
+      if (u.repath <= 0 || u.arrived()) { u.goTo(r.pos.x, r.pos.z, 'run'); u.repath = 0.35; }
+    } else {
+      u.stop(); u.faceTo(r.pos.x, r.pos.z);
+      if (u.cd <= 0 && !u.oneShot && Math.abs(wrapPi(u.yawT - u.yaw)) < 0.6) { u.attack(r, D.hammer, 0.6); u.cd = D.hammerCooldown; }
+    }
+    return true;
+  }
+  const d = dist2D(u.pos, r.pos);
+  if (d > D.range) {
+    if (u.oneShot === 'aim') u.oneShot = null;
+    u.repath -= dt;
+    if (u.repath <= 0 || u.arrived()) {
+      const k = (d - D.range + 2) / d;
+      const gx = clamp(u.pos.x + (r.pos.x - u.pos.x) * k, -21, 21), gz = clamp(u.pos.z + (r.pos.z - u.pos.z) * k, -21, 21);
+      u.goTo(gx, gz, 'run'); u.repath = 0.6;
+    }
+  } else {
+    u.stop(); u.faceTo(r.pos.x, r.pos.z);
+    u.yawT -= u.aimYaw;   // an aim clip that turns the body (the sniper's side shot) starts that far off the target
+    const aiming = u.oneShot === 'aim';
+    if (u.cd <= 0 && (!u.oneShot || aiming) && Math.abs(wrapPi(u.yawT - u.yaw)) < 0.5) { u.aimShot(r, D.damage, D.cooldown + 0.35, D.bolt); u.cd = D.cooldown; }
+  }
+  return true;
+}
+
 function updateCrewMember(u, dt) {
   if (!u.alive) return;
-  if (u.role === 'gunner' && raid.active) {
-    const tb = buildingById.turret;
-    const r = nearestRaider(tb.x, tb.z, CFG.gunner.leash);
-    if (r) {
-      u.job = 'engage';
-      const d = dist2D(u.pos, r.pos);
-      if (d > CFG.gunner.range) {
-        if (u.oneShot === 'aim') u.oneShot = null;
-        u.repath -= dt;
-        if (u.repath <= 0 || u.arrived()) {
-          const k = (d - CFG.gunner.range + 2) / d;
-          const gx = clamp(u.pos.x + (r.pos.x - u.pos.x) * k, -21, 21), gz = clamp(u.pos.z + (r.pos.z - u.pos.z) * k, -21, 21);
-          u.goTo(gx, gz, 'run'); u.repath = 0.6;
-        }
-      } else {
-        u.stop(); u.faceTo(r.pos.x, r.pos.z);
-        const aiming = u.oneShot === 'aim';
-        if (u.cd <= 0 && (!u.oneShot || aiming) && Math.abs(wrapPi(u.yawT - u.yaw)) < 0.5) { u.aimShot(r, CFG.gunner.damage, CFG.gunner.cooldown + 0.35); u.cd = CFG.gunner.cooldown; }
-      }
-      return;
-    }
-  }
+  if (raid.active && CFG.defense[u.role] && defend(u, dt)) return;
   if (raid.active && (u.role === 'engineer' || u.role === 'medic')) {
     if (u.job !== 'cover') {
       const c = COVER_SPOTS[u.role === 'engineer' ? 0 : 1];
@@ -3375,7 +3625,7 @@ function updateCrewMember(u, dt) {
     return;
   }
   const spots = u.def.spots;
-  if (u.job === 'cover' || u.job === 'rally' || u.job === 'engage' || u.job === 'idle') {
+  if (u.job === 'cover' || u.job === 'rally' || u.job === 'engage' || u.job === 'post' || u.job === 'idle') {
     u.job = 'travel';
     const s = spotPos(spots[u.spotI % spots.length]);
     u.goTo(s.x, s.z, 'walk');
@@ -3396,17 +3646,28 @@ function updateCrewMember(u, dt) {
   }
 }
 
+// The nearest friendly, building or (while it runs) the tank. Units count from their centre,
+// structures from their nearest edge.
 function raiderTarget(r) {
   let best = null, bd = Infinity;
   for (const u of friendlies) { if (!u.alive) continue; const d = dist2D(r.pos, u.pos); if (d < bd) { bd = d; best = u; } }
+  if (tank && tank.alive && tank.active) { const d = tank.edgeDist(r.pos.x, r.pos.z); if (d < bd) { bd = d; best = tank; } }
   for (const b of buildings) { if (b.hp <= 0) continue; const d = distToFootprint(r.pos.x, r.pos.z, b); if (d < bd) { bd = d; best = b; } }
   return best;
 }
 const WALL_MARGIN = 0.3;   // m: how much further from a wall than from a unit's collision edge a strike is thrown
+const _cp = { x: 0, z: 0 };
+// A raider (CFG.raider) or the Conqueror (CFG.boss: r.stats) closes on its target and strikes. A
+// structure takes the stats' bdamage, a unit the strike clip's clipDamage (else damage).
 function updateRaider(r, dt) {
   if (!r.alive) return;
+  const st = r.stats || CFG.raider;
+  if (r.roarPending && !r.oneShot) { r.roarPending = false; roar(r); }
+  if (r.roarT > 0) { r.roarT -= dt; r.stop(); return; }   // stands its ground while it roars
   r.retarget -= dt;
-  if (r.retarget <= 0 || !r.target || (r.target.isBuilding ? r.target.hp <= 0 : !r.target.alive)) {
+  // a strike in progress keeps its target (the Conqueror's combo would otherwise swing round to
+  // whatever came nearer between its blows)
+  if (r.oneShot !== 'attack' && (r.retarget <= 0 || !r.target || (r.target.isBuilding ? r.target.hp <= 0 : !r.target.alive))) {
     const nt = raiderTarget(r);
     if (nt !== r.target) r.repath = 0;
     r.target = nt; r.retarget = 0.8;
@@ -3415,15 +3676,17 @@ function updateRaider(r, dt) {
   if (!t) { r.stop(); return; }
   // the next strike's reach (manifest meleeRange, edge to edge to a unit) when the rig has one.
   // A unit's body lies ~0.3 m inside its collision edge; a wall is its own edge, so the raider
-  // stands that much further back from one.
+  // stands that much further back from one (and from the tank's hull).
   const mr = r.meleeRange(null);
+  const structure = t.isBuilding || t.isVehicle;
   let inRange, gx, gz;
-  if (t.isBuilding) {
-    const d = distToFootprint(r.pos.x, r.pos.z, t);
-    inRange = d <= (mr == null ? CFG.raider.brange : mr + r.radius + WALL_MARGIN);
-    gx = clamp(r.pos.x, t.minX, t.maxX); gz = clamp(r.pos.z, t.minZ, t.maxZ);
+  if (structure) {
+    const d = t.isBuilding ? distToFootprint(r.pos.x, r.pos.z, t) : t.edgeDist(r.pos.x, r.pos.z);
+    inRange = d <= (mr == null ? st.brange : mr + r.radius + WALL_MARGIN);
+    if (t.isBuilding) { gx = clamp(r.pos.x, t.minX, t.maxX); gz = clamp(r.pos.z, t.minZ, t.maxZ); }
+    else { t.closestPoint(r.pos.x, r.pos.z, _cp); gx = _cp.x; gz = _cp.z; }
   } else {
-    inRange = dist2D(r.pos, t.pos) <= (mr == null ? CFG.raider.range : mr + r.radius) + t.radius;
+    inRange = dist2D(r.pos, t.pos) <= (mr == null ? st.range : mr + r.radius) + t.radius;
     gx = t.pos.x; gz = t.pos.z;
   }
   if (!inRange) {
@@ -3432,50 +3695,135 @@ function updateRaider(r, dt) {
   } else {
     r.stop(); r.faceTo(gx, gz);
     if (r.cd <= 0 && !r.oneShot && Math.abs(wrapPi(r.yawT - r.yaw)) < 0.7) {
-      r.attack(t, t.isBuilding ? CFG.raider.bdamage : CFG.raider.damage, 0.36);
-      r.cd = CFG.raider.cooldown + rand(-0.15, 0.25);
+      const clip = r.nextAttack ? r.nextAttack.getClip().name : '';
+      r.attack(t, structure ? st.bdamage : perClip(st.clipDamage, clip, st.damage), 0.36, { cleave: st.cleave || 0 });
+      r.cd = st.cooldown * (r.enraged ? 0.6 : 1) + rand(-0.15, 0.25);
     }
   }
+}
+// The Conqueror's war cry (when it arrives, and again when it enrages): it stops and roars (its
+// emote clip), a red flash bursts from it, and the camera shakes when Vara is near.
+function roar(r) {
+  r.stop(); r.speed = 0;   // a moving unit's emote is cut short (Unit.update)
+  r.emote(0);
+  r.roarT = r.emotes.length ? r.emotes[0].getClip().duration : 1.2;
+  r.chest(_v3);
+  spawnFlash(_v3, 0xff3a1a, 1.2, 4.6, 0.5, 0.9);
+  pulseLight(_v3, 0xff4020, 30);
+  if (hero && dist2D(hero.pos, r.pos) < 30) cam.shake = Math.max(cam.shake, 0.3);
 }
 
 function resolveHit(attacker, h) {
   const t = h.target;
   if (h.ranged) {
-    if (t && t.alive && t.active) fireBolt(attacker.handPos(_v1), t, h.dmg, 'gunner');
+    if (t && t.alive && t.active) fireBolt(attacker.handPos(_v1), t, h.dmg, h.bolt || 'gunner');
     return;
   }
-  if (!t) return;
+  if (h.aoe > 0) { groundSlam(attacker, h); return; }
+  const st = attacker.stats || CFG.raider;
   // h.range: the edge-to-edge reach the strike was thrown at (null = the CFG ranges); the hit
   // still lands if the target stepped up to ~0.6-0.9 m further away meanwhile
   const reach = h.range == null ? 0 : h.range + attacker.radius;
-  if (t.isBuilding) {
-    if (t.hp <= 0 || distToFootprint(attacker.pos.x, attacker.pos.z, t) > Math.max(CFG.raider.brange, reach && reach + WALL_MARGIN) + 0.6) return;
-    _v1.set(clamp(attacker.pos.x, t.minX, t.maxX), 1.2, clamp(attacker.pos.z, t.minZ, t.maxZ));
-    damageBuilding(t, h.dmg, _v1);
+  if (h.cleave) cleave(attacker, h, reach);
+  if (!t) return;
+  if (t.isBuilding || t.isVehicle) {
+    if (t.isBuilding ? t.hp <= 0 : !t.alive) return;
+    const d = t.isBuilding ? distToFootprint(attacker.pos.x, attacker.pos.z, t) : t.edgeDist(attacker.pos.x, attacker.pos.z);
+    if (d > Math.max(st.brange, reach && reach + WALL_MARGIN) + 0.6) return;
+    if (t.isBuilding) {
+      _v1.set(clamp(attacker.pos.x, t.minX, t.maxX), 1.2, clamp(attacker.pos.z, t.minZ, t.maxZ));
+      damageBuilding(t, h.dmg, _v1);
+    } else {
+      t.closestPoint(attacker.pos.x, attacker.pos.z, _cp);
+      _v1.set(_cp.x, t.pos.y + t.height * 0.45, _cp.z);
+      damageVehicle(t, h.dmg, _v1);
+    }
     spawnSparks(_v1, 5, 0xffb060, 3.5); spawnFlash(_v1, 0xff9040, 0.3, 1.1, 0.16);
     return;
   }
-  if (!t.alive || dist2D(attacker.pos, t.pos) > Math.max(CFG.raider.range, reach) + t.radius + 0.9) return;
+  if (h.cleave) return;   // the cleave struck every unit in its arc, the target among them
+  if (!t.alive || dist2D(attacker.pos, t.pos) > Math.max(st.range, reach) + t.radius + 0.9) return;
   damageUnit(t, h.dmg, attacker.kind, attacker.pos.x, attacker.pos.z);
-  if (attacker === hero) { attacker.hitstop = t.hitstop = 0.06; cam.shake = 0.12; }
+  if (attacker === hero) { attacker.hitstop = t.hitstop = 0.06; cam.shake = Math.max(cam.shake, 0.12); }
   t.chest(_v1);
   _v1.x = lerp(_v1.x, attacker.pos.x, 0.35); _v1.z = lerp(_v1.z, attacker.pos.z, 0.35);
   spawnSparks(_v1, 5, attacker.kind === 'raider' ? 0xff7050 : 0xffd080, 3.2);
   spawnFlash(_v1, attacker.kind === 'raider' ? 0xff5030 : 0xffc070, 0.3, 1.0, 0.14);
 }
+// A ground slam (a strike with a manifest aoe, in metres): the blow lands just ahead of the attacker
+// and hits everything round that point. Units take the clip's damage, in full out to 45% of the
+// radius and down to half at its edge, and are thrown back hard; buildings and the tank in reach
+// take the structure damage. A shock ring races out to the edge of the blast.
+function groundSlam(a, h) {
+  const st = a.stats || CFG.raider, R = h.aoe;
+  const fwd = a.radius + 0.5 * (h.range || 0);
+  const ix = a.pos.x + Math.sin(a.yaw) * fwd, iz = a.pos.z + Math.cos(a.yaw) * fwd;
+  const dmg = perClip(st.clipDamage, h.clip, st.damage);
+  for (const u of a.kind === 'raider' ? friendlies : raiders) {
+    if (!u.active || !u.alive) continue;
+    const d = Math.hypot(u.pos.x - ix, u.pos.z - iz) - u.radius;
+    if (d <= R) damageUnit(u, dmg * (1 - 0.5 * smoothstep(0.45 * R, R, d)), a.kind, ix, iz, 4);
+  }
+  if (a.kind === 'raider') {
+    for (const b of buildings) {
+      if (b.hp <= 0 || distToFootprint(ix, iz, b) > R) continue;
+      _v1.set(clamp(ix, b.minX, b.maxX), 1.2, clamp(iz, b.minZ, b.maxZ));
+      damageBuilding(b, st.bdamage, _v1);
+    }
+    if (tank && tank.alive && tank.edgeDist(ix, iz) <= R) {
+      tank.closestPoint(ix, iz, _cp);
+      damageVehicle(tank, st.bdamage, _v1.set(_cp.x, tank.pos.y + tank.height * 0.45, _cp.z));
+    }
+  }
+  _v3.set(ix, standY(ix, iz) + 0.25, iz);
+  spawnShock(ix, iz, R + 0.4, 0.55);
+  spawnSparks(_v3, 14, 0xffa050, 6);
+  spawnSmoke(_v3, 8, 0x4a423c, 0.8, 3.2, 1.4, 0.5, 2.4, 0.5);
+  spawnFlash(_v3, 0xff7a30, 1.4, 4.2, 0.3, 0.9);
+  pulseLight(_v3, 0xff6a30, 46);
+  if (hero && dist2D(hero.pos, _v3) < 26) cam.shake = Math.max(cam.shake, 0.32);
+}
+// A cleaving blow (stats cleave, in degrees either side of the attacker's front): every foe within
+// the blow's reach inside that arc is hit, not only the target.
+function cleave(a, h, reach) {
+  const st = a.stats || CFG.raider;
+  const R = Math.max(st.range, reach) + 0.6, cosA = Math.cos(h.cleave * DEG);
+  const fx_ = Math.sin(a.yaw), fz_ = Math.cos(a.yaw);
+  const dmg = perClip(st.clipDamage, h.clip, st.damage);
+  let n = 0;
+  for (const u of a.kind === 'raider' ? friendlies : raiders) {
+    if (!u.active || !u.alive) continue;
+    const ex = u.pos.x - a.pos.x, ez = u.pos.z - a.pos.z, d = Math.hypot(ex, ez);
+    if (d - u.radius > R || (d > 1e-3 && (ex * fx_ + ez * fz_) / d < cosA)) continue;
+    damageUnit(u, dmg, a.kind, a.pos.x, a.pos.z, 2);
+    u.chest(_v1); _v1.x = lerp(_v1.x, a.pos.x, 0.3); _v1.z = lerp(_v1.z, a.pos.z, 0.3);
+    spawnSparks(_v1, 6, 0xff7050, 3.8); spawnFlash(_v1, 0xff5030, 0.4, 1.3, 0.15);
+    n++;
+  }
+  if (n && hero && dist2D(hero.pos, a.pos) < 20) cam.shake = Math.max(cam.shake, 0.14);
+}
 
-// (fromX, fromZ): where the hit came from (attacker or bolt); omitted = from in front.
-function damageUnit(u, dmg, src, fromX, fromZ) {
+// (fromX, fromZ): where the hit came from (attacker or bolt); omitted = from in front. knock scales
+// the knockback (a slam throws harder).
+function damageUnit(u, dmg, src, fromX, fromZ, knock = 1) {
   if (!u.alive) return;
   u.hp -= dmg; u.lastDamaged = simTime;
   if (simTime - u.lastFlashT >= 0.25) { u.flash = HIT_FLASH; u.lastFlashT = simTime; }
   let hx = Math.sin(u.yaw + Math.PI), hz = Math.cos(u.yaw + Math.PI);
   if (Number.isFinite(fromX)) { const ex = u.pos.x - fromX, ez = u.pos.z - fromZ, l = Math.hypot(ex, ez); if (l > 1e-4) { hx = ex / l; hz = ez / l; } }
-  if (u.hp > 0) u.react(hx, hz);
-  if (u === hero) cam.shake = 0.12;
+  if (u.hp > 0) u.react(hx, hz, knock);
+  if (u === hero) cam.shake = Math.max(cam.shake, 0.12);
   // damage numbers start above the nameplate, jittered and fanned so they don't stack on it
   _v2.set(u.pos.x, u.pos.y + u.height + 0.32, u.pos.z);
   floatText(`-${Math.round(dmg)}`, _v2, u.kind === 'raider' ? 'dmg' : 'hdmg', 0.9, true);
+  // the Conqueror enrages below `enrage` of its HP: it roars again, then moves 25% faster and
+  // strikes 40% sooner (updateRaider)
+  const st = u.stats;
+  if (u.isBoss && st && !u.enraged && u.hp > 0 && u.hp <= u.maxHp * st.enrage) {
+    u.enraged = true; u.roarPending = true;
+    u.walkSpeed = st.walk * 1.25; u.runSpeed = st.run * 1.25;
+    _v2.y += 0.5; floatText('ENRAGED', _v2, 'dmg', 1.8);
+  }
   if (u.hp <= 0) killUnit(u);
 }
 function killUnit(u) {
@@ -3484,18 +3832,25 @@ function killUnit(u) {
   spawnSparks(_v3, 10, u.kind === 'raider' ? 0xffb070 : 0xffd090, 5);
   spawnSmoke(_v3, 6, 0x3b3633, 0.5, 1.7, 1.4, 1.2);
   if (u.kind === 'raider') {
+    const st = u.stats || CFG.raider;
     raid.kills++;
-    const s = randInt(CFG.raider.scrap[0], CFG.raider.scrap[1]);
+    const s = randInt(st.scrap[0], st.scrap[1]);
     res.scrap += s; raid.loot += s; bumpPill('scrap');
     u.chest(_v2); _v2.y += 0.6;
     floatText(`+${s} scrap`, _v2, 'loot', 1.6);
-    if (rng() < 0.3) { const c = randInt(1, 2); res.crystals += c; bumpPill('crystals'); _v2.y += 0.4; floatText(`+${c} crystal${c > 1 ? 's' : ''}`, _v2, 'loot', 1.6); }
+    if (rng() < st.crystalChance) { const c = randInt(st.crystals[0], st.crystals[1]); res.crystals += c; bumpPill('crystals'); _v2.y += 0.4; floatText(`+${c} crystal${c > 1 ? 's' : ''}`, _v2, 'loot', 1.6); }
     if (selectedRaider === u) clearTarget();
     for (const f of friendlies) if (f.engage === u) f.engage = null;
+    if (u.isBoss) {
+      spawnFlash(_v3, 0xff6a30, 1.5, 5.5, 0.6, 0.9);
+      spawnSmoke(_v3, 10, 0x2e2a27, 0.9, 3.4, 2.2, 1.0, 2.2, 0.55);
+      if (hero && dist2D(hero.pos, u.pos) < 30) cam.shake = Math.max(cam.shake, 0.3);
+    }
     if (raid.active && raidersAlive() === 0) {
       raid.active = false; raid.timer = CFG.raid.interval;
-      showAlert('RAID REPELLED', `${raid.kills} raiders down · +${raid.loot} scrap salvaged`, 'good', 4.2);
-    }
+      if (u.isBoss) showAlert('THE CONQUEROR FALLS', `Wave ${raid.wave} repelled · +${raid.loot} scrap salvaged`, 'good', 4.2);
+      else showAlert('RAID REPELLED', `${raid.kills} raiders down · +${raid.loot} scrap salvaged`, 'good', 4.2);
+    } else if (u.isBoss) showAlert('THE CONQUEROR FALLS', 'Its warband fights on', 'good', 3);
   } else {
     u.respawnT = Math.max(CFG.respawn, u.deathTime() + 1);   // a long death clip plays out first
     u.chest(_v2); _v2.y += 0.8;
@@ -3506,7 +3861,7 @@ function killUnit(u) {
 function updateDeadUnit(u, dt) {
   u.deadT += dt;
   if (u.kind === 'raider') {
-    const hold = Math.max(2.3, u.deathTime() + 0.3);   // the body settles before it fades
+    const hold = Math.max((u.stats || CFG.raider).corpse, u.deathTime() + 0.3);   // the body settles before it fades
     if (u.deadT > hold) {
       u.fade = clamp(1 - (u.deadT - hold) / 1.2, 0, 1);
       u.setOpacity(u.fade);
@@ -3535,23 +3890,43 @@ function damageBuilding(b, dmg, at) {
   }
 }
 
-function spawnRaider(x, z) {
-  let r = raiders.find((u) => !u.active);
-  if (!r) { r = createUnit('raider', 'raider'); raiders.push(r); allUnits.push(r); }
+// A raider of the given role (raider, conqueror) from the pool, or a new one.
+function spawnRaider(x, z, role = 'raider') {
+  let r = raiders.find((u) => !u.active && u.role === role);
+  if (!r) { r = createUnit(role, 'raider'); raiders.push(r); allUnits.push(r); }
   r.active = true; r.root.visible = true;
   r.revive(x, z);
   r.yaw = r.yawT = 0;
   r.target = null; r.retarget = rand(0, 0.4); r.repath = 0; r.cd = rand(0.2, 0.8);
+  const st = r.stats || CFG.raider;
+  r.walkSpeed = st.walk; r.runSpeed = st.run;   // an enraged Conqueror's speed-up ends with it
+  r.enraged = false; r.roarT = 0; r.roarPending = false;
   return r;
 }
+const bossAlive = () => raiders.some((r) => r.isBoss && r.active && r.alive);
+// The Conqueror joins the fight: one at a time, walking in from `dist` m north, roaring as it
+// arrives. Starts a raid when none is on (the __LL.spawnBoss hook); startRaid brings it with every
+// CFG.boss.every-th wave.
+function spawnBoss(dist = CFG.boss.spawnDist, x = rand(-1.5, 1.5), alert = true) {
+  if (!ready || bossAlive()) return null;
+  if (!raid.active) { raid.active = true; raid.wave++; raid.loot = 0; raid.kills = 0; raid.startT = simTime; }
+  const z = -Math.abs(dist);
+  const b = spawnRaider(x, z, 'conqueror');
+  roar(b);
+  raidPing(x, z);
+  if (alert) showAlert('THE CONQUEROR', 'An alien warlord is closing from the north', 'danger', 3);
+  return b;
+}
 // Spawns a wave (or reinforcements) on the north approach. Live raiders are capped at
-// CFG.raid.maxAlive, so repeated triggers can't grow the pool without bound.
+// CFG.raid.maxAlive, so repeated triggers can't grow the pool without bound; the Conqueror, when
+// its wave comes, walks in behind them on top of that.
 function startRaid(source = 'api') {
   if (!ready) return 0;
-  const n = Math.min(CFG.raid.count, CFG.raid.maxAlive - raidersAlive());
-  if (n <= 0) return 0;
   const reinforce = raid.active;
+  const n = Math.min(CFG.raid.count + (reinforce ? 0 : CFG.raid.grow * raid.wave), CFG.raid.maxAlive - raidersAlive());
+  if (n <= 0) return 0;
   if (!raid.active) { raid.active = true; raid.wave++; raid.loot = 0; raid.kills = 0; raid.startT = simTime; }
+  const boss = !reinforce && raid.wave % CFG.boss.every === 0 && !bossAlive();
   let cx = 0, cz = 0;
   for (let i = 0; i < n; i++) {
     const x = (i - (n - 1) / 2) * 4.6 + rand(-1.2, 1.2);
@@ -3559,8 +3934,10 @@ function startRaid(source = 'api') {
     spawnRaider(x, z);
     cx += x / n; cz += z / n;
   }
+  if (boss) spawnBoss(CFG.boss.spawnDist, rand(-1.5, 1.5), false);
   raidPing(cx, cz);
-  showAlert(reinforce ? 'REINFORCEMENTS' : 'HOSTILES INBOUND', reinforce ? `${n} more raiders closing from the north` : `Wave ${raid.wave} · ${n} raiders closing from the north`, 'danger', 2.5);
+  if (boss) showAlert('THE CONQUEROR', `Wave ${raid.wave} · ${n} raiders and their warlord closing from the north`, 'danger', 3.2);
+  else showAlert(reinforce ? 'REINFORCEMENTS' : 'HOSTILES INBOUND', reinforce ? `${n} more raiders closing from the north` : `Wave ${raid.wave} · ${n} raiders closing from the north`, 'danger', 2.5);
   raid.source = source;
   return n;
 }
@@ -3655,22 +4032,31 @@ function separateUnits() {
       const dx = b.pos.x - a.pos.x, dz = b.pos.z - a.pos.z, rr = a.radius + b.radius;
       const d2 = dx * dx + dz * dz;
       if (d2 < rr * rr && d2 > 1e-8) {
-        const d = Math.sqrt(d2), push = (rr - d) * 0.5, nx = dx / d, nz = dz / d;
-        a.pos.x -= nx * push; a.pos.z -= nz * push; b.pos.x += nx * push; b.pos.z += nz * push;
+        // the overlap is split by mass: a soldier gives way to the Conqueror, not the other way round
+        const d = Math.sqrt(d2), over = rr - d, nx = dx / d, nz = dz / d, ka = b.mass / (a.mass + b.mass), kb = 1 - ka;
+        a.pos.x -= nx * over * ka; a.pos.z -= nz * over * ka; b.pos.x += nx * over * kb; b.pos.z += nz * over * kb;
       }
     }
   }
-  for (const u of allUnits) if (u.active && u.alive) collideWithObstacles(u.pos, u.radius);
+  for (const u of allUnits) {
+    if (!u.active || !u.alive) continue;
+    if (tank) tank.pushOut(u.pos, u.radius);
+    collideWithObstacles(u.pos, u.radius);
+  }
 }
 
 function createUnit(role, kind, manifest = activeManifest) {
   const spec = (manifest.units && manifest.units[role]) || DEFAULT_MANIFEST.units[role];
   let model = spec.model || 'crew_robot';
   if (!protos[model]) { console.warn(`[LL] character model "${model}" for ${role} is not loaded; using crew_robot.`); model = 'crew_robot'; }
-  const speeds = kind === 'hero' ? CFG.hero : kind === 'raider' ? CFG.raider : CFG.crew;
-  const u = new Unit({ role, kind, name: spec.name || role, model, height: spec.height, tint: spec.tint, accent: spec.accent, armor: spec.armor, emissive: spec.emissive, hp: spec.hp || 100, walk: speeds.walk, run: speeds.run, id: kind === 'raider' ? `raider-${raiders.length + 1}` : role });
+  // raiders fight by a stats block (CFG.raider; the Conqueror, CFG.boss) that also sets their speeds
+  const stats = kind === 'raider' ? (role === 'conqueror' ? CFG.boss : CFG.raider) : null;
+  const speeds = kind === 'hero' ? CFG.hero : stats || CFG.crew;
+  const id = kind === 'raider' ? `${role}-${raiders.filter((r) => r.role === role).length + 1}` : role;
+  const u = new Unit({ role, kind, name: spec.name || role, model, height: spec.height, tint: spec.tint, accent: spec.accent, armor: spec.armor, emissive: spec.emissive, hp: spec.hp || 100, walk: speeds.walk, run: speeds.run, id,
+    radius: spec.radius, stats, mass: stats && stats.mass, boss: role === 'conqueror' });
   dressUnit(u);
-  u.plate = makePlate(u.name, kind === 'hero' ? 'hero' : kind === 'raider' ? 'raider' : 'crew');
+  u.plate = makePlate(u.name, kind === 'hero' ? 'hero' : kind === 'raider' ? (u.isBoss ? 'raider boss' : 'raider') : 'crew');
   if (kind === 'raider') { u.active = false; u.root.visible = false; u.alive = false; }
   return u;
 }
@@ -3690,7 +4076,266 @@ function createUnits() {
     crew.push(u); allUnits.push(u); friendlies.push(u);
   }
   for (let i = 0; i < 8; i++) { const r = createUnit('raider', 'raider'); raiders.push(r); allUnits.push(r); }
+  { const b = createUnit('conqueror', 'raider'); raiders.push(b); allUnits.push(b); }   // pooled, so the boss wave doesn't stall on a clone
   for (const b of buildings) { b.plate = makePlate(b.name, 'bld'); pickBuildings.push(b.pick); }
+}
+
+// =============================================================================
+// 13b. VEHICLES (the battle tank)
+// =============================================================================
+// The tank (manifest vehicles.tank, split by tools/blender/split_turret.py into a hull and a
+// turret_head pivot that holds the turret and the muzzle_upper / muzzle_lower empties at the barrel
+// tips). Between raids it parks in its bay on the free plot south of the plaza; when a raid starts it
+// drives up the east walkway to hold the gap in the north barricade (TANK_LANE), and its turret
+// engages raiders within CFG.tank.range, the two barrels firing in turn. Raiders strike it like a
+// building; a wreck smokes where it stopped until it is repaired in the bay CFG.tank.respawn s later.
+const TANK_LANE = [{ x: 0, z: 11.5 }, { x: 6, z: 9 }, { x: 5.6, z: -19.2 }, { x: 0, z: -22.4 }];   // bay ... hold
+const TANK_FACE = Math.PI;   // parked and holding, it faces north (-Z), where raids come from
+let tank = null;
+const _lp = { x: 0, z: 0 };
+
+class Vehicle {
+  constructor(key, spec, gltf) {
+    this.key = key; this.id = key; this.name = spec.name || key; this.isVehicle = true;
+    this.maxHp = this.hp = spec.hp || 600;
+    this.alive = true; this.active = true;
+    this.root = new THREE.Group(); this.root.name = 'vehicle_' + key;
+    this.body = new THREE.Group(); this.body.name = 'vehicle_body';   // bob, recoil rock
+    this.model = gltf.scene;
+    this.root.add(this.body); this.body.add(this.model);
+    // scale to the manifest length (barrels included) and stand on the ground; the GLB's origin is
+    // the hull's footprint centre, so that stays the pivot
+    this.model.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(this.model), size = box.getSize(new THREE.Vector3());
+    const s = spec.length > 0 && size.z > 1e-3 ? spec.length / size.z : 1;
+    if (Math.abs(s - 1) > 0.02) console.info(`[LL] vehicle ${key}: ${size.z.toFixed(2)} m long, scaled to ${spec.length} m.`);
+    this.s = s;
+    this.model.scale.multiplyScalar(s);
+    this.model.position.y = -box.min.y * s;
+    this.hull = findNode(this.model, 'tank_hull');
+    this.head = findNode(this.model, 'turret_head');
+    this.muzzles = ['muzzle_upper', 'muzzle_lower'].map((n) => findNode(this.model, n)).filter(Boolean);
+    if (!this.head) console.warn(`[LL] vehicle ${key} has no turret_head node; its turret won't turn.`);
+    if (this.head) { this.head.userData.baseQuat = this.head.quaternion.clone(); this.headBase = this.head.position.clone(); }
+    // the hull's footprint (barrels left out) is the collision box: centre (cx, cz) and half sizes,
+    // in the vehicle's own frame
+    this.root.updateMatrixWorld(true);
+    const hb = new THREE.Box3().setFromObject(this.hull || this.model);
+    this.cx = (hb.min.x + hb.max.x) / 2; this.cz = (hb.min.z + hb.max.z) / 2;
+    this.hx = (hb.max.x - hb.min.x) / 2; this.hz = (hb.max.z - hb.min.z) / 2;
+    this.height = new THREE.Box3().setFromObject(this.model).max.y;
+    this.radius = Math.min(this.hx, this.hz);
+    // its own materials, so the hit flash glows through the texture (as on a Meshy rig) and a wreck
+    // can darken
+    this.mats = [];
+    const own = new Map();
+    const conv = (m) => {
+      let c = own.get(m);
+      if (c) return c;
+      c = m.clone();
+      if (c.map && !c.emissiveMap && c.emissive && c.emissive.getHex() === 0) { c.emissiveMap = c.map; c.userData.texFlash = true; }
+      c.userData.baseColor = c.color.clone();
+      c.userData.baseEmissive = c.emissive ? c.emissive.clone() : new THREE.Color(0);
+      c.userData.baseEI = c.emissiveIntensity;
+      own.set(m, c); this.mats.push(c);
+      return c;
+    };
+    this.model.traverse((o) => {
+      if (!o.isMesh) return;
+      o.castShadow = true; o.receiveShadow = true;
+      o.material = Array.isArray(o.material) ? o.material.map(conv) : conv(o.material);
+    });
+    this.yaw = TANK_FACE; this.speed = 0; this.goal = null; this.route = [];
+    this.turretYaw = 0; this.target = null; this.cd = 0; this.barrel = 0; this.kick = 9;
+    this.flash = 0; this.lastFlashT = -99; this.lastHit = -99; this.respawnT = 0; this.smokeT = 0; this.dustT = 0; this.dustSide = 0;
+    this.place(TANK_LANE[0].x, TANK_LANE[0].z, TANK_FACE);
+    this.plate = makePlate(this.name, 'crew');
+    scene.add(this.root);
+  }
+  get pos() { return this.root.position; }
+  chest(out) { return out.set(this.pos.x, this.pos.y + this.height * 0.45, this.pos.z); }
+  place(x, z, yaw) {
+    this.root.position.set(x, standY(x, z), z);
+    this.yaw = yaw; this.root.rotation.y = yaw;
+    this.root.updateMatrixWorld(true);
+  }
+  // a world point in the hull box's frame (relative to the box centre)
+  toLocal(x, z, out) {
+    const ex = x - this.pos.x, ez = z - this.pos.z, c = Math.cos(this.yaw), s = Math.sin(this.yaw);
+    out.x = ex * c - ez * s - this.cx; out.z = ex * s + ez * c - this.cz;
+    return out;
+  }
+  // distance from a point to the hull's edge (0 inside)
+  edgeDist(x, z) {
+    this.toLocal(x, z, _lp);
+    return Math.hypot(Math.max(Math.abs(_lp.x) - this.hx, 0), Math.max(Math.abs(_lp.z) - this.hz, 0));
+  }
+  closestPoint(x, z, out) {
+    this.toLocal(x, z, _lp);
+    const lx = clamp(_lp.x, -this.hx, this.hx) + this.cx, lz = clamp(_lp.z, -this.hz, this.hz) + this.cz;
+    const c = Math.cos(this.yaw), s = Math.sin(this.yaw);
+    out.x = this.pos.x + lx * c + lz * s; out.z = this.pos.z - lx * s + lz * c;
+    return out;
+  }
+  // pushes a body (centre p, radius r) out of the hull box, its corners rounded
+  pushOut(p, r) {
+    this.toLocal(p.x, p.z, _lp);
+    const ax = Math.abs(_lp.x), az = Math.abs(_lp.z);
+    if (ax >= this.hx + r || az >= this.hz + r) return false;
+    const qx = ax - this.hx, qz = az - this.hz;
+    let nx = 0, nz = 0;
+    if (qx > 0 && qz > 0) {   // off a corner
+      const d = Math.hypot(qx, qz);
+      if (d >= r) return false;
+      const k = (r - d) / d;
+      nx = Math.sign(_lp.x) * qx * k; nz = Math.sign(_lp.z) * qz * k;
+    } else if (this.hx + r - ax < this.hz + r - az) nx = (_lp.x < 0 ? -1 : 1) * (this.hx + r - ax);
+    else nz = (_lp.z < 0 ? -1 : 1) * (this.hz + r - az);
+    const c = Math.cos(this.yaw), s = Math.sin(this.yaw);
+    p.x += nx * c + nz * s; p.z += -nx * s + nz * c;
+    return true;
+  }
+  // The waypoints from the nearest point of the lane on to its hold end (toHold) or back to the bay.
+  goLane(toHold) {
+    const L = TANK_LANE, p = this.pos;
+    let bi = 0, bd = Infinity;
+    for (let i = 0; i < L.length - 1; i++) {
+      const a = L[i], b = L[i + 1], vx = b.x - a.x, vz = b.z - a.z;
+      const t = clamp(((p.x - a.x) * vx + (p.z - a.z) * vz) / (vx * vx + vz * vz), 0, 1);
+      const d = Math.hypot(a.x + vx * t - p.x, a.z + vz * t - p.z);
+      if (d < bd) { bd = d; bi = i; }
+    }
+    return (toHold ? L.slice(bi + 1) : L.slice(0, bi + 1).reverse()).map((w) => ({ x: w.x, z: w.z }));
+  }
+  update(dt) {
+    if (!this.alive) { this.updateWreck(dt); return; }
+    const C = CFG.tank, p = this.pos;
+    // orders: hold the barricade gap while a raid is on, park in the bay otherwise
+    const goal = raid.active ? 'hold' : 'park';
+    if (goal !== this.goal) { this.goal = goal; this.route = this.goLane(goal === 'hold'); }
+    // drive the route: turn on the spot toward a waypoint well off the nose, else drive on with a
+    // gentle steer, easing off into the last one; at the end square up to face north
+    let want = 0;
+    if (this.route.length) {
+      const wp = this.route[0], last = this.route.length === 1;
+      const ex = wp.x - p.x, ez = wp.z - p.z, d = Math.hypot(ex, ez);
+      if (d < (last ? 0.2 : 1.0)) this.route.shift();
+      else {
+        const head = Math.atan2(ex, ez), err = Math.abs(wrapPi(head - this.yaw));
+        this.yaw = approachAngle(this.yaw, head, C.turn * dt);
+        if (err < 0.45) want = C.speed * (1 - err / 0.9) * (last ? clamp(d / 3, 0.12, 1) : 1);
+      }
+    } else this.yaw = approachAngle(this.yaw, TANK_FACE, C.turn * 0.6 * dt);
+    this.yaw = wrapPi(this.yaw);
+    this.speed = damp(this.speed, want, want > this.speed ? 1.6 : 4, dt);
+    if (this.speed > 0.005) { p.x += Math.sin(this.yaw) * this.speed * dt; p.z += Math.cos(this.yaw) * this.speed * dt; }
+    collideWithObstacles(p, 1.0);
+    clampToWorld(p);
+    p.y = standY(p.x, p.z);
+    this.root.rotation.y = this.yaw;
+    // the hull bobs on its tracks while it moves, and kicks up dust at the rear
+    const mv = clamp(this.speed / C.speed, 0, 1);
+    this.body.position.y = 0.015 * Math.sin(simTime * 17) * mv;
+    if (this.speed > 0.6 && (this.dustT -= dt) <= 0) {
+      this.dustT = 0.14;
+      const side = (this.dustSide ^= 1) ? 1 : -1;
+      const lx = this.cx + side * this.hx * 0.85, lz = this.cz - this.hz * 0.92, c = Math.cos(this.yaw), s = Math.sin(this.yaw);
+      _v3.set(p.x + lx * c + lz * s, p.y + 0.25, p.z - lx * s + lz * c);
+      spawnSmoke(_v3, 1, 0x6b6052, 0.35, 1.5, 1.1, 0.35, 0.6, 0.32);
+    }
+    this.root.updateMatrixWorld(true);
+    this.updateTurret(dt);
+    // patched up between raids, like the buildings
+    if (!raid.active && this.hp < this.maxHp && simTime - this.lastHit > 3) this.hp = Math.min(this.maxHp, this.hp + this.maxHp * 0.02 * dt);
+    this.updateFlash(dt);
+  }
+  // the turret: the nearest raider within range of the ring, turned to at turretTurn; fires once the
+  // barrels are on target (under ~3.4 degrees off), the upper and lower barrel in turn
+  updateTurret(dt) {
+    const C = CFG.tank, head = this.head;
+    this.cd -= dt;
+    if (!head) return;
+    head.getWorldPosition(_v1);
+    const tgt = nearestRaider(_v1.x, _v1.z, C.range);
+    this.target = tgt;
+    let yawT = 0;
+    if (tgt) {
+      tgt.chest(_v2);
+      head.parent.worldToLocal(_v2);
+      yawT = Math.atan2(_v2.x - this.headBase.x, _v2.z - this.headBase.z);
+    }
+    this.turretYaw = approachAngle(this.turretYaw, yawT, C.turretTurn * dt * (tgt ? 1 : 0.5));
+    setPivotYaw(head, this.turretYaw);
+    // recoil: the turret slides 0.14 m back along its barrels (60 ms out, 350 ms back) and the hull
+    // rocks away from the shot
+    this.kick += dt;
+    const k = this.kick < 0.06 ? this.kick / 0.06 : Math.max(0, 1 - (this.kick - 0.06) / 0.35);
+    const sy = Math.sin(this.turretYaw), cy = Math.cos(this.turretYaw);
+    head.position.set(this.headBase.x - sy * 0.14 * k / this.s, this.headBase.y, this.headBase.z - cy * 0.14 * k / this.s);
+    this.body.rotation.x = -0.02 * k * cy; this.body.rotation.z = 0.02 * k * sy;
+    if (tgt && this.cd <= 0 && Math.abs(wrapPi(yawT - this.turretYaw)) < 0.06) {
+      head.updateMatrixWorld(true);
+      const m = this.muzzles.length ? this.muzzles[this.barrel % this.muzzles.length] : null;
+      if (m) m.getWorldPosition(_v3);
+      else { _v3.set(0, 0.2, 2.5); head.localToWorld(_v3); }
+      fireBolt(_v3, tgt, C.damage, 'tank', C.splash);
+      spawnSmoke(_v3, 2, 0x5a524a, 0.4, 1.6, 0.9, 0.5, 0.8, 0.4);
+      this.barrel ^= 1; this.cd = C.interval; this.kick = 0;
+    }
+  }
+  updateFlash(dt) {
+    if (!(this.flash > 0)) return;
+    this.flash = Math.max(0, this.flash - dt);
+    const f = this.flash / HIT_FLASH;
+    for (const m of this.mats) {
+      if (!m.emissive) continue;
+      if (f > 0) { m.emissive.copy(m.userData.baseEmissive).lerp(m.userData.texFlash ? HIT_GLOW_TEX : HIT_GLOW, f); m.emissiveIntensity = 1; }
+      else { m.emissive.copy(m.userData.baseEmissive); m.emissiveIntensity = m.userData.baseEI; }
+    }
+  }
+  wreck() {
+    this.alive = false; this.hp = 0; this.speed = 0; this.route.length = 0; this.target = null;
+    this.respawnT = CFG.tank.respawn; this.smokeT = 0; this.flash = 0;
+    for (const m of this.mats) {
+      m.color.copy(m.userData.baseColor).multiplyScalar(0.3);
+      if (m.emissive) { m.emissive.copy(m.userData.baseEmissive); m.emissiveIntensity = m.userData.baseEI; }
+    }
+    this.body.position.y = 0; this.body.rotation.set(0.015, 0, -0.03);   // settles askew on a broken track
+    this.chest(_v3);
+    spawnFlash(_v3, 0xffa040, 1.5, 6.5, 0.55);
+    spawnSparks(_v3, 20, 0xffb060, 7);
+    spawnSmoke(_v3, 10, 0x2e2a27, 1.0, 4.0, 2.4, 1.2, 2.0, 0.6);
+    pulseLight(_v3, 0xff7a30, 60);
+    showAlert('TANK DESTROYED', `The crew will have it running again in ${CFG.tank.respawn} s`, 'danger', 3);
+    for (const r of raiders) if (r.target === this) { r.target = null; r.retarget = 0; }
+    if (hero && dist2D(hero.pos, this.pos) < 30) cam.shake = Math.max(cam.shake, 0.3);
+  }
+  updateWreck(dt) {
+    if ((this.smokeT -= dt) <= 0) {
+      this.smokeT = 0.2;
+      this.chest(_v3); _v3.y += 0.6;
+      spawnSmoke(_v3, 1, 0x26221f, 0.6, 2.6, 2.2, 1.4, 0.5, 0.55);
+    }
+    if ((this.respawnT -= dt) <= 0) this.repair();
+  }
+  repair() {
+    for (const m of this.mats) m.color.copy(m.userData.baseColor);
+    this.alive = true; this.hp = this.maxHp; this.lastHit = -99;
+    this.speed = 0; this.goal = null; this.route = []; this.turretYaw = 0; this.kick = 9; this.cd = 0;
+    this.body.position.y = 0; this.body.rotation.set(0, 0, 0);
+    if (this.head) { setPivotYaw(this.head, 0); this.head.position.copy(this.headBase); }
+    this.place(TANK_LANE[0].x, TANK_LANE[0].z, TANK_FACE);
+    this.chest(_v2); _v2.y += 1.2;
+    floatText('Tank repaired', _v2, 'good', 1.8);
+  }
+}
+function damageVehicle(v, dmg, at) {
+  if (!v.alive) return;
+  v.hp = Math.max(0, v.hp - dmg); v.lastHit = simTime;
+  if (simTime - v.lastFlashT >= 0.25) { v.flash = HIT_FLASH; v.lastFlashT = simTime; }
+  _v2.copy(at); _v2.y += 1.2;
+  floatText(`-${Math.round(dmg)}`, _v2, 'hdmg', 0.9);
+  if (v.hp <= 0) v.wreck();
 }
 
 // =============================================================================
@@ -3706,6 +4351,7 @@ function simulate(dt) {
   for (const u of crew) updateCrewMember(u, dt);
   for (const r of raiders) if (r.active) updateRaider(r, dt);
   updateTurret(dt);
+  if (tank) tank.update(dt);
   for (const u of allUnits) {
     if (!u.active) continue;
     u.update(dt);
@@ -3757,6 +4403,7 @@ async function loadManifest() {
       characters: { ...DEFAULT_MANIFEST.characters, ...(m.characters || {}) },
       units: { ...DEFAULT_MANIFEST.units, ...(m.units || {}) },
       buildings: { ...(m.buildings || {}) },
+      vehicles: { ...(m.vehicles || {}) },
     };
   } catch (err) {
     console.warn('[LL] manifest.json unavailable, using built-in defaults:', err.message);
@@ -3770,6 +4417,8 @@ async function prewarm() {
   for (const b of fx.bolts) { b.mesh.visible = true; shown.push(b.mesh); }
   for (const f of fx.flashes.slice(0, 2)) { f.s.visible = true; shown.push(f.s); }
   for (const o of [fx.smoke[0].s, ...fx.pings]) { o.visible = true; shown.push(o); }
+  for (const s of fx.shocks) { s.m.visible = true; shown.push(s.m); }
+  for (const u of allUnits) if (u.sidearm) { u.sidearm.visible = true; shown.push(u.sidearm); }   // the assault's hammer
   fx.moveRing.visible = fx.targetRing.visible = fx.bldFrame.visible = true;
   shown.push(fx.moveRing, fx.targetRing, fx.bldFrame);
   // crew in their faded (transparent) variant too, so the first camera fade or death fade
@@ -3791,6 +4440,15 @@ function unitInfo(u) {
     target: u.target ? u.target.id : u.engage ? u.engage.id : null,
   };
 }
+function tankInfo() {
+  if (!tank) return null;
+  return {
+    alive: tank.alive, hp: Math.ceil(tank.hp), maxHp: tank.maxHp, x: +tank.pos.x.toFixed(2), z: +tank.pos.z.toFixed(2),
+    yawDeg: +(tank.yaw / DEG).toFixed(1), turretYawDeg: +(tank.turretYaw / DEG).toFixed(1), goal: tank.goal, route: tank.route.length,
+    speed: +tank.speed.toFixed(2), target: tank.target ? tank.target.id : null, respawnIn: tank.alive ? 0 : +tank.respawnT.toFixed(1),
+    hull: { cx: +tank.cx.toFixed(2), cz: +tank.cz.toFixed(2), hx: +tank.hx.toFixed(2), hz: +tank.hz.toFixed(2), height: +tank.height.toFixed(2) },
+  };
+}
 function snapshot() {
   const info = renderer.info;
   return {
@@ -3801,6 +4459,8 @@ function snapshot() {
     hero: hero ? { ...unitInfo(hero), engage: hero.engage ? hero.engage.id : null, run: runToggle } : null,
     units: [hero, ...crew].filter(Boolean).map(unitInfo),
     raiders: raiders.filter((r) => r.active).map(unitInfo),
+    boss: ((b) => (b ? { ...unitInfo(b), enraged: !!b.enraged, roaring: b.roarT > 0 } : null))(raiders.find((r) => r.isBoss && r.active)),
+    tank: tankInfo(),
     buildings: buildings.map((b) => ({ id: b.id, name: b.name, level: b.level, hp: Math.ceil(b.hp), maxHp: b.maxHp, disabled: b.disabled, standIn: b.standIn, x: b.x, z: b.z })),
     turret: { yawDeg: +(turretState.yaw / DEG).toFixed(1), target: turretState.target ? turretState.target.id : null, firing: turretState.firing > 0, hasHead: !!(buildingById.turret && buildingById.turret.nodes.turret_head), muzzles: !!(buildingById.turret && buildingById.turret.nodes.muzzle_L && buildingById.turret.nodes.muzzle_R) },
     bolts: fx.bolts.filter((b) => b.active).length,
@@ -3810,6 +4470,7 @@ function snapshot() {
       character: Object.fromEntries(Object.entries(protos).map(([k, p]) => [k, { file: p.def.file, nativeHeight: +p.nativeHeight.toFixed(3), clips: Object.fromEntries(Object.entries(p.map).map(([s, c]) => [s, Array.isArray(c) ? c.map((x) => x.name) : c.name])) }])),
       buildingsLoaded: buildings.filter((b) => !b.standIn).map((b) => b.id),
       standIns: buildings.filter((b) => b.standIn).map((b) => b.id),
+      vehicles: tank ? [tank.key] : [],
     },
     renderer: { calls: info.render.calls, triangles: info.render.triangles, geometries: info.memory.geometries, textures: info.memory.textures, programs: info.programs ? info.programs.length : 0 },
   };
@@ -3823,20 +4484,22 @@ function setCameraApi(yawDeg, pitchDeg, dist) {
   updateCamera(0, true);
   return { yawDeg: +(cam.yaw / DEG).toFixed(2), pitchDeg: +(cam.pitch / DEG).toFixed(2), dist: +cam.dist.toFixed(2) };
 }
+// id: a building id, a raider's unit id, 'raider' (the nearest to Vara) or 'boss'
 function selectApi(id) {
   if (id === null || id === undefined || id === '') { closeCard(); clearTarget(); return true; }
   if (buildingById[id]) { openCard(buildingById[id]); return true; }
-  if (String(id).startsWith('raider')) {
-    const r = id === 'raider' ? nearestRaider(hero.pos.x, hero.pos.z, 1e9) : raiders.find((u) => u.id === id && u.active && u.alive);
-    return r ? targetRaider(r) : false;
-  }
-  return false;
+  const r = id === 'raider' ? (hero ? nearestRaider(hero.pos.x, hero.pos.z, 1e9) : null)
+    : raiders.find((u) => u.active && u.alive && (u.id === id || (id === 'boss' && u.isBoss)));
+  return r ? targetRaider(r) : false;
 }
 
 window.__LL = {
   ready: false,
   version: VERSION,
   raid: () => startRaid('api'),
+  // the Conqueror walks in from `dist` m north (default CFG.boss.spawnDist); returns its unit id
+  spawnBoss: (dist) => { const b = spawnBoss(Number.isFinite(+dist) && +dist > 0 ? +dist : CFG.boss.spawnDist); return b ? b.id : null; },
+  tank: () => tankInfo(),
   state: () => snapshot(),
   moveHeroTo: (x, z) => commandMove(+x, +z, true),
   setCamera: (yawDeg, pitchDeg, dist) => setCameraApi(yawDeg, pitchDeg, dist),
@@ -3852,21 +4515,25 @@ window.__LL = {
   setRun: (on = true) => { runToggle = !!on; return runToggle; },
   upgrade: (id) => upgradeBuilding(buildingById[id]),
   teleportHero: (x, z) => { if (!hero) return false; hero.stop(); hero.root.position.set(+x, standY(+x, +z), +z); updateCamera(0, true); return true; },
-  // Deal damage to a building (by id) or a unit (by unit id / role / 'hero'); returns remaining hp.
+  // Deal damage to a building (by id), the tank ('tank') or a unit (by unit id / role / 'hero' /
+  // 'boss'); returns remaining hp.
   hurt: (id, amount) => {
     const dmg = Math.max(0, +amount || 0);
     const b = buildingById[id];
     if (b) { damageBuilding(b, dmg, _v1.set(b.x, b.def.height * 0.5, b.z)); return Math.ceil(b.hp); }
-    const u = allUnits.find((x) => x.active && x.alive && (x.id === id || x.role === id || (id === 'hero' && x === hero)));
+    if (id === 'tank') { if (!tank || !tank.alive) return null; damageVehicle(tank, dmg, tank.chest(_v1)); return Math.ceil(tank.hp); }
+    const u = allUnits.find((x) => x.active && x.alive && (x.id === id || x.role === id || (id === 'hero' && x === hero) || (id === 'boss' && x.isBoss)));
     if (!u) return null;
     damageUnit(u, dmg, null);
     return Math.ceil(Math.max(0, u.hp));
   },
-  // CSS-pixel screen position of a building (by id) or unit (by unit id / role / 'hero'), or null.
+  // CSS-pixel screen position of a building (by id), the tank or a unit (by unit id / role / 'hero' /
+  // 'boss'), or null.
   screenOf: (id) => {
     const b = buildingById[id];
-    const u = b ? null : allUnits.find((x) => x.active && (x.id === id || x.role === id || (id === 'hero' && x === hero)));
+    const u = b || id === 'tank' ? null : allUnits.find((x) => x.active && (x.id === id || x.role === id || (id === 'hero' && x === hero) || (id === 'boss' && x.isBoss)));
     if (b) _v1.set(b.x, b.def.height * 0.35, b.z);
+    else if (id === 'tank' && tank) _v1.set(tank.pos.x, tank.pos.y + tank.height * 0.5, tank.pos.z);
     else if (u) _v1.set(u.pos.x, u.pos.y + u.height * 0.55, u.pos.z);
     else return null;
     _v1.project(camera);
@@ -3875,7 +4542,7 @@ window.__LL = {
     return { x: Math.round(r.left + (_v1.x + 1) / 2 * r.width), y: Math.round(r.top + (1 - _v1.y) / 2 * r.height) };
   },
   // Live references for test probes and capture scripts (read them; don't keep them).
-  internals: () => ({ THREE, scene, camera, renderer, composer, bloomPass, CFG, buildings, buildingById, hero, crew, raiders, allUnits, turretState, fx, navBoxes, circleObstacles, lampPosts, cam, standY, groundHeight, protos }),
+  internals: () => ({ THREE, scene, camera, renderer, composer, bloomPass, CFG, buildings, buildingById, hero, crew, raiders, allUnits, turretState, fx, navBoxes, circleObstacles, lampPosts, cam, standY, groundHeight, protos, tank, BOLT }),
 };
 
 async function boot() {
@@ -3890,7 +4557,8 @@ async function boot() {
   let done = 0;
   const usedModels = [...new Set(Object.values(activeManifest.units).map((u) => u.model || 'crew_robot'))];
   if (!usedModels.includes('crew_robot')) usedModels.push('crew_robot');
-  const total = usedModels.length + BUILDINGS.length;
+  const vehKeys = Object.keys(activeManifest.vehicles || {});
+  const total = usedModels.length + BUILDINGS.length + vehKeys.length;
   const tick = () => setLoading('Loading crew and structures', 0.12 + 0.72 * (++done / total));
   const charJobs = usedModels.map(async (key) => {
     const def = activeManifest.characters[key];
@@ -3903,7 +4571,14 @@ async function boot() {
     tick();
   });
   const bldJobs = BUILDINGS.map((def) => loadBuildingModel(def, activeManifest).then((r) => { tick(); return r; }));
-  const [, models] = await Promise.all([Promise.all(charJobs), Promise.all(bldJobs)]);
+  // vehicles are optional: one that fails to load stays out of the game
+  const vehJobs = vehKeys.map(async (key) => {
+    const def = activeManifest.vehicles[key];
+    try { return await loadGLTF(ASSET_BASE + def.file); }
+    catch (err) { console.warn(`[LL] vehicle ${key}: could not load ${def.file} (${err && err.message ? err.message.split('\n')[0] : err}); it stays out of the game.`); return null; }
+    finally { tick(); }
+  });
+  const [, models, vehModels] = await Promise.all([Promise.all(charJobs), Promise.all(bldJobs), Promise.all(vehJobs)]);
   BUILDINGS.forEach((def, i) => {
     try { createBuilding(def, models[i]); }
     catch (err) {
@@ -3915,6 +4590,11 @@ async function boot() {
   navBuild();
   makeFx();
   createUnits();
+  const ti = vehKeys.indexOf('tank');
+  if (ti >= 0 && vehModels[ti]) {
+    try { tank = new Vehicle('tank', activeManifest.vehicles.tank, vehModels[ti]); }
+    catch (err) { console.warn('[LL] the tank could not be set up:', err.message); tank = null; }
+  }
   setLoading('Compiling shaders', 0.9);
   await prewarm();
   updateCamera(0, true);

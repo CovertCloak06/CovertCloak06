@@ -28,7 +28,8 @@ MAX_TEXT_FILE = 16 * 1024 * 1024  # artifact limit per text file; base64 adds a 
 SEARCH = (
     "A playable 3D colony-defense game set at night on a dark alien world. "
     "You guide the hero Vara around an industrial colony of rusted, amber-lit "
-    "buildings, upgrade them, and fight off raiders alongside a twin-cannon turret. "
+    "buildings, upgrade them, and fight off raiders and an alien warlord alongside "
+    "a special forces squad, a battle tank and a twin-cannon turret. "
     "It plays like a third-person action RPG with an orbiting camera, in the style "
     "of World of Warcraft."
 )
@@ -81,6 +82,9 @@ def main():
     for bid, name in list(manifest.get("buildings", {}).items()):
         models.append(name)
         manifest["buildings"][bid] = wrap(name)
+    for spec in manifest.get("vehicles", {}).values():
+        models.append(spec["file"])
+        spec["file"] = wrap(spec["file"])
     with open(os.path.join(out, "assets", "manifest.json"), "w", encoding="utf-8") as f:
         json.dump(manifest, f, indent=2)
 
