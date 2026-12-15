@@ -44,3 +44,65 @@ Built with `tools/blender/optimize_glb.py`:
 This merges the five clips onto one rig, resampled at 60 fps so every clip keeps
 its exact length and loops close. It scales the three 2048 px maps to 1024 px
 JPEGs, taking the file from 14 MB to 3 MB, and makes no decimation.
+
+## engineer.glb, gunner.glb, medic.glb, commander.glb, raider.glb
+
+The four crew and the raider. Each was made the same way as Vara: generated
+for Last Light with Meshy from the project's own crew concept art (image to
+3D: Meshy 7.1 geometry, Meshy 7 PBR textures, T-pose, 30,000 triangles), then
+auto-rigged (the same 28-bone skeleton) and animated with clips from Meshy's
+animation library. Walk and run come with each rig.
+
+The gunner, raider and engineer art was first edited with Meshy's image
+editing to take out what the character holds, so the auto-rig sees a clean
+body: the gunner's rifle (the game attaches its own), the raider's gun (it
+swings the game's stand-in maul instead) and the engineer's hose. Medic and
+commander were made from the art as it is.
+
+Meshy tasks, so the raw downloads can be fetched again (they are not in git;
+`assets-src/meshy/<name>/` is ignored). Each clip is listed with its library
+action:
+
+| GLB | Art edit | Model | Rig |
+|---|---|---|---|
+| engineer | `01a2780a-7ed4-7412-a591-917d3b73a792` | `01a2780b-bde2-77a1-9a5c-8286d98d7e69` | `01a27814-c7db-75c8-b1cf-b66c0b7588dc` |
+| gunner | `01a2780a-2917-73ef-a341-74039fbfd370` | `01a2780b-9192-76e4-8456-f362ce014e7b` | `01a27814-d70f-7596-b4f2-879f508a8e5c` |
+| medic | none | `01a27809-fb15-733a-975e-4ecad4b8fae6` | `01a27814-e60c-76a0-93eb-f853d85e0a1e` |
+| commander | none | `01a2780a-1384-7374-a229-6e3d0caf16e1` | `01a27814-ef37-70da-aff7-0b4f2672c5e3` |
+| raider | `01a2780a-40b4-7500-9442-acd9a31471cb` | `01a2780b-a3a1-72a6-827d-143a24122140` | `01a27814-f78b-73ff-b171-b5c6ac5db599` |
+
+| GLB | Clip | Library action | Task |
+|---|---|---|---|
+| engineer | idle | Short Breathe and Look Around | `01a27818-735a-70c8-a495-f78db7960cc2` |
+| engineer | emote | Collect Object | `01a27818-e0ec-73ee-90dd-30c38142cab0` |
+| engineer | death | Fall Dead from Abdominal Injury | `01a27819-00ae-7475-bc9d-cf9046679bf6` |
+| gunner | idle | Alert | `01a27819-2fca-7544-a7f9-cc76ee540b92` |
+| gunner | attack | Rifle Aim Turn Right (the game holds its first aim) | `01a27819-36f1-70e5-bcee-1d3f301095d0` |
+| gunner | death | Shot and Fall Forward | `01a27819-3e97-7291-bf60-762bffcb0641` |
+| medic | idle | Idle 9 | `01a27819-0750-749d-9047-39243157163d` |
+| medic | emote | Bend Over Pick Up Inspect | `01a27819-0e9d-72f6-afce-c4fab1879dd2` |
+| medic | death | Shot and Slow Fall Backward | `01a27819-14e2-704d-af28-3ddfc395325f` |
+| commander | idle | Long Breathe and Look Around | `01a27819-1c1b-716c-b47f-c00ca685aa35` |
+| commander | emote | Cheer with One Hand Up | `01a27819-22e8-74e8-9bd8-65a1093b3fd1` |
+| commander | death | Shot and Fall Backward | `01a27819-291c-710a-98a4-d78365ea7765` |
+| raider | attack_kick | Spartan Kick | `01a27819-45d3-741a-b961-5eda4f9ba390` |
+| raider | attack_hammer | Heavy Hammer Swing | `01a27819-4c8b-7577-9394-8694be92edb8` |
+| raider | death | Dead | `01a27819-5464-766c-858e-2facfcfc8ee9` |
+
+The raider has no idle clip: the game holds the first frame of its kick, a
+fighting stance (`idlePose` in the manifest).
+
+Built like Vara, one `--anim` per clip in the order the manifest lists them
+(engineer, medic and commander: idle walk run emote death; gunner: idle walk
+run attack death; raider: walk run attack_kick attack_hammer death):
+
+    blender -b --factory-startup --python-exit-code 1 --python tools/blender/optimize_glb.py -- \
+        --in assets-src/meshy/engineer/engineer_rigged.glb --out site/last-light/3d/assets/engineer.glb \
+        --anim assets-src/meshy/engineer/idle.glb --anim assets-src/meshy/engineer/walk.glb \
+        --anim assets-src/meshy/engineer/run.glb --anim assets-src/meshy/engineer/emote.glb \
+        --anim assets-src/meshy/engineer/death.glb --max-texture 1024 --image-format JPEG
+
+Each comes out at about 3 MB: 30,000 triangles, 28 bones, five clips at 60 fps
+and three 1024 px JPEG maps (colour, metal/roughness and normal). JPEG leaves
+faint blocks in the normal map up close; at the game's camera distance they
+don't show, and PNG maps would about double each file (to about 6.5 MB).

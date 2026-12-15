@@ -28,7 +28,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 const ASSET_BASE = new URL('./assets/', import.meta.url).href;
 const DRACO_PATH = 'https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/libs/draco/gltf/';
-const VERSION = '0.5.0';
+const VERSION = '0.6.0';
 const QS = new URLSearchParams(location.search);
 const FLAG = (k) => QS.has(k) && QS.get(k) !== '0';
 const DEBUG = FLAG('debug');
@@ -1685,19 +1685,33 @@ function clipMatch(clip, pat, not) {
   return null;
 }
 
+// A manifest clip name matches the raw clip name, its cleaned name, or any one of its segments.
+function clipByName(clips, n) {
+  const key = clipSegments(n).join('');
+  return clips.find((c) => c.name === n) || clips.find((c) => clipSegments(c.name).join('') === key) || clips.find((c) => key && clipSegments(c.name).includes(key));
+}
+// A manifest timing or distance: one number, or per clip as { clipName: value }.
+function perClip(v, clipName, fallback) {
+  if (typeof v === 'number') return v;
+  if (v && typeof v === 'object' && typeof v[clipName] === 'number') return v[clipName];
+  return fallback;
+}
+
+// State -> clip. An emote override list is kept whole (units pick one); an attack override
+// list becomes attack (its first clip) plus attackPool (all of them; units throw a random one).
 function mapClips(clips, overrides = {}) {
   const out = {};
   const used = new Set();
-  // manifest overrides match the raw clip name, its cleaned name, or any one of its segments
-  const byName = (n) => {
-    const key = clipSegments(n).join('');
-    return clips.find((c) => c.name === n) || clips.find((c) => clipSegments(c.name).join('') === key) || clips.find((c) => key && clipSegments(c.name).includes(key));
-  };
   for (const [state, rule] of Object.entries(CLIP_RULES)) {
     const ov = overrides[state];
     if (ov) {
-      const list = (Array.isArray(ov) ? ov : [ov]).map(byName).filter(Boolean);
-      if (list.length) { out[state] = state === 'emote' ? list : list[0]; list.forEach((c) => used.add(c)); continue; }
+      const list = (Array.isArray(ov) ? ov : [ov]).map((n) => clipByName(clips, n)).filter(Boolean);
+      if (list.length) {
+        out[state] = state === 'emote' ? list : list[0];
+        if (state === 'attack' && list.length > 1) out.attackPool = list;
+        list.forEach((c) => used.add(c));
+        continue;
+      }
     }
     if (state === 'emote') {
       const list = [];
@@ -1751,10 +1765,15 @@ function rigExtentY(root, maxVerts = 6000) {
   return { min, max };
 }
 
+// The bones that touch the deck while a foot is planted: the toe bases when the rig has them
+// (a runner lands on the forefoot, and the ankle under-reads a run's stride by about 8%, which
+// showed as planted feet slipping), else the feet.
 function findFeet(root) {
   const bones = [];
   root.traverse((o) => { if (o.isBone) bones.push(o); });
   const pick = (pats) => { for (const p of pats) { const b = bones.find((o) => p.test(o.name)); if (b) return b; } return null; };
+  const LT = pick([/left[._ ]?toe[._ ]?base$/i, /^toe[._ ]?base[._ ]?l$/i]), RT = pick([/right[._ ]?toe[._ ]?base$/i, /^toe[._ ]?base[._ ]?r$/i]);
+  if (LT && RT && LT !== RT) return [LT, RT];
   const L = pick([/^foot[._ ]?l$/i, /left[._ ]?foot$/i, /^l[._ ]?foot$/i, /foot[._ ]?left$/i, /left[._ ]?ankle$/i, /left[._ ]?toe/i]);
   const R = pick([/^foot[._ ]?r$/i, /right[._ ]?foot$/i, /^r[._ ]?foot$/i, /foot[._ ]?right$/i, /right[._ ]?ankle$/i, /right[._ ]?toe/i]);
   return L && R && L !== R ? [L, R] : null;
@@ -1857,23 +1876,31 @@ async function loadCharacterProto(key, def) {
   const root = gltf.scene;
   const clips = gltf.animations || [];
   const map = mapClips(clips, def.clips || {});
-  if (!map.idle && (map.walk || map.run)) {
-    map.idle = staticClip(map.walk || map.run, 'idle (held first locomotion frame)', 0);
-    console.info(`[LL] character ${key} has no idle clip; holding the first frame of ${(map.walk || map.run).name} instead.`);
+  // the standing pose the rig is measured in (first frame): its idle, else its walk
+  const stand = map.idle || map.walk || map.run;
+  if (!map.idle) {
+    // idlePose: the clip whose first frame a rig without an idle clip stands in (default: walk)
+    const src = (def.idlePose && clipByName(clips, def.idlePose)) || map.walk || map.run;
+    if (src) {
+      map.idle = staticClip(src, `idle (held first frame of ${src.name})`, 0);
+      console.info(`[LL] character ${key} has no idle clip; holding the first frame of ${src.name} instead.`);
+    }
   }
-  // measure in the idle pose (first frame): the game scales the rig to a target height from this
+  // measure standing upright (not in a crouched held pose): the game scales the rig to a target height from this
   const mixer = new THREE.AnimationMixer(root);
-  if (map.idle) { mixer.clipAction(map.idle).play(); mixer.update(0); }
+  if (stand) { mixer.clipAction(stand).play(); mixer.update(0); }
   const ext = rigExtentY(root);
   mixer.stopAllAction(); mixer.uncacheRoot(root);
   const nativeHeight = Math.max(0.01, ext.max - ext.min);
   const baked = bakeClipData(root, map, def, nativeHeight);
-  const attackPeak = map.attack ? attackPeakTime(root, map.attack, def) : 0;
+  // the frame the gunner holds while aiming: the manifest's aimTime, else the hand's full reach
+  const attackPeak = !map.attack ? 0 : def.aimTime > 0 ? Math.min(def.aimTime, map.attack.duration) : attackPeakTime(root, map.attack, def);
   const proto = { key, def, scene: root, clips, map, ground: baked.ground, stride: baked.stride, nativeHeight, minY: ext.min, attackPeak };
   const sm = (v) => (v ? (v * (def.height || 1.8) / nativeHeight).toFixed(2) : 'n/a');
-  console.info(`[LL] character ${key}: native height ${nativeHeight.toFixed(2)}, clips ${describeClips(map)}, stride walk ${sm(baked.stride.walk)} / run ${sm(baked.stride.run)} m/s at ${def.height || 1.8} m (feet ${baked.feet ? baked.feet.join('+') : 'not found'})`);
-  const missing = ['walk', 'attack', 'death'].filter((k) => !map[k]);
-  if (missing.length) console.warn(`[LL] character ${key} has no ${missing.join('/')} clip; using procedural fallbacks (attack: timer only, death: tip over).`);
+  console.info(`[LL] character ${key}: native height ${nativeHeight.toFixed(2)}, clips ${describeClips(map)}, stride walk ${sm(baked.stride.walk)} / run ${sm(baked.stride.run)} m/s at ${def.height || 1.8} m (contact ${baked.feet ? baked.feet.join('+') : 'not found'})`);
+  const missing = ['walk', 'death'].filter((k) => !map[k]);
+  if (missing.length) console.warn(`[LL] character ${key} has no ${missing.join('/')} clip; using procedural fallbacks (death: tip over).`);
+  if (!map.attack) console.info(`[LL] character ${key} has no attack clip; if it fights, its hits land on a timer.`);
   return proto;
 }
 
@@ -1908,11 +1935,15 @@ class Unit {
     this.mixer = new THREE.AnimationMixer(this.model);
     this.actions = {};
     this.emotes = [];
+    this.attackPool = [];
     for (const [k, clip] of Object.entries(proto.map)) {
       if (k === 'emote') this.emotes = clip.map((c) => this.mixer.clipAction(c));
+      else if (k === 'attackPool') this.attackPool = clip.map((c) => this.mixer.clipAction(c));
       else this.actions[k] = this.mixer.clipAction(clip);
     }
-    this.allActions = [...new Set([...Object.values(this.actions), ...this.emotes])];
+    this.allActions = [...new Set([...Object.values(this.actions), ...this.emotes, ...this.attackPool])];
+    this.nextAttack = null;
+    this.pickAttack();
     this.mixer.addEventListener('finished', (e) => this.onFinished(e.action));
 
     // playback reference speeds: a manifest refSpeed override, else the stride measured from the clips
@@ -1983,6 +2014,10 @@ class Unit {
       }
       if (emi && /black|eye|visor/i.test(m.name)) { c.emissive.copy(emi); c.emissiveIntensity = 1.3; }
       if (raider) { c.transparent = true; c.opacity = 1; }
+      // A Meshy rig is one textured material, so a flat glow would blank the whole body into a
+      // pale silhouette. Its flash glows through its own colour texture instead (black at rest,
+      // set here so the shader compiles once at load rather than on the first hit).
+      if (keep && c.map && !c.emissiveMap && c.emissive && c.emissive.getHex() === 0) { c.emissiveMap = c.map; c.userData.texFlash = true; }
       c.userData.baseEmissive = c.emissive ? c.emissive.clone() : null;
       c.userData.baseEI = c.emissiveIntensity;
       cache.set(m, c);
@@ -2024,16 +2059,33 @@ class Unit {
       this.play(this.speed > 0.15 ? (this.mode === 'run' ? 'run' : 'walk') : 'idle', 0.24);
     }
   }
-  // The unit is rooted for the clip's length only (no tail). Without an attack clip the hit
-  // still lands on a timer and the unit keeps its current animation.
+  // The attack the unit throws next: a random clip from its pool (raiders kick or smash), else
+  // its one attack clip. Chosen ahead so the approach can stop at that strike's reach.
+  pickAttack() {
+    const pool = this.attackPool;
+    this.nextAttack = pool.length > 1 ? pool[Math.floor(rng() * pool.length)] : pool[0] || this.actions.attack || null;
+  }
+  // How close (edge to edge, m) the unit stands to throw its next strike: the manifest's
+  // meleeRange (one value, or per attack clip), else the caller's default.
+  meleeRange(fallback) {
+    const v = perClip(this.proto.def.meleeRange, this.nextAttack ? this.nextAttack.getClip().name : '', null);
+    return v == null ? fallback : v * this.height / (this.proto.def.height || 1.8);
+  }
+  // The unit is rooted for the clip's length only (no tail). The hit lands at the manifest's
+  // hitTime for that clip (one value or per clip), else at hitDelay. Without an attack clip the
+  // hit still lands on a timer and the unit keeps its current animation.
   attack(target, dmg, hitDelay, opts = {}) {
     const ts = opts.ts || 1;
-    if (this.actions.attack) {
-      this.play('attack', 0.12, { once: true, timeScale: ts });
-      this.oneShotT = this.actions.attack.getClip().duration / ts;
+    const a = this.nextAttack;
+    const range = this.meleeRange(null);
+    if (a) {
+      hitDelay = perClip(this.proto.def.hitTime, a.getClip().name, hitDelay);
+      this.play('attack', 0.12, { once: true, timeScale: ts, action: a });
+      this.oneShotT = a.getClip().duration / ts;
     } else this.oneShotT = hitDelay / ts + 0.25;
     this.oneShot = 'attack';
-    this.pendingHit = { t: hitDelay / ts, target, dmg, ranged: !!opts.ranged };
+    this.pendingHit = { t: hitDelay / ts, target, dmg, ranged: !!opts.ranged, range };
+    this.pickAttack();
   }
   // Ranged attack: raise the arm to the attack clip's full-reach frame and hold it there while
   // firing (the clip is a punch: played through, it read as punching the air). Follow-up shots
@@ -2072,7 +2124,13 @@ class Unit {
     if (this.cur && this.cur !== this.actions.idle) this.cur.stop();
     this.cur = null;
     this.play('idle', 0.3);
+    // pose now: this frame's mixer update already ran, and the death pose would otherwise be
+    // drawn for a frame at the respawn point
+    this.mixer.update(0);
+    this.plantFeet();
   }
+  // Seconds the death clip takes (0 without one): corpses stay down at least this long.
+  deathTime() { return this.actions.death ? this.actions.death.getClip().duration : 0; }
   // Raider materials are always transparent (they fade out when dead); everyone else's only
   // while faded (the hero fades when the camera is pulled in tight).
   setOpacity(o) {
@@ -2151,11 +2209,15 @@ class Unit {
     p.y = damp(p.y, standY(p.x, p.z), 20, dt);
 
     if (this.cd > 0) this.cd -= dt;
-    if (this.pendingHit) { this.pendingHit.t -= dt; if (this.pendingHit.t <= 0) { const h = this.pendingHit; this.pendingHit = null; if (this.alive) resolveHit(this, h); } }
+    // hitstop all but freezes the pose for a beat; the strike's hit and the rooted time run on
+    // the same slowed clock, so a struck raider's swing still lands when its weapon comes down
+    const adt = this.hitstop > 0 ? dt * 0.05 : dt;
+    if (this.hitstop > 0) this.hitstop -= dt;   // one set by this frame's hit starts next frame
+    if (this.pendingHit) { this.pendingHit.t -= adt; if (this.pendingHit.t <= 0) { const h = this.pendingHit; this.pendingHit = null; if (this.alive) resolveHit(this, h); } }
 
     // locomotion / one-shot animation selection
     if (this.alive) {
-      if (this.oneShot) { this.oneShotT -= dt; if (this.oneShotT <= 0) this.oneShot = null; }
+      if (this.oneShot) { this.oneShotT -= adt; if (this.oneShotT <= 0) this.oneShot = null; }
       if (this.oneShot === 'emote' && this.speed > 0.3) this.oneShot = null;
       if (!this.oneShot) {
         if (this.speed > 0.15) {
@@ -2169,20 +2231,19 @@ class Unit {
       }
     }
     // hit flash: a short warm glow on the body material only (armour, cloth and accents keep
-    // their colours), so the unit keeps its silhouette instead of strobing pale
+    // their colours), so the unit keeps its silhouette instead of strobing pale; on a textured
+    // Meshy rig the glow follows the texture (see applyLook)
     if (this.flash > 0) {
       this.flash = Math.max(0, this.flash - dt);
       const f = this.flash / HIT_FLASH;
       for (const m of this.flashMats) {
-        if (f > 0) { m.emissive.copy(m.userData.baseEmissive).multiplyScalar(m.userData.baseEI).lerp(HIT_GLOW, f); m.emissiveIntensity = 1; }
+        if (f > 0) { m.emissive.copy(m.userData.baseEmissive).multiplyScalar(m.userData.baseEI).lerp(m.userData.texFlash ? HIT_GLOW_TEX : HIT_GLOW, f); m.emissiveIntensity = 1; }
         else { m.emissive.copy(m.userData.baseEmissive); m.emissiveIntensity = m.userData.baseEI; }
       }
     }
     // undo last frame's procedural flinch before the mixer writes this frame's pose
     if (this.flinchOn) { this.torso.quaternion.premultiply(_q1.copy(this.flinchD).invert()); this.flinchOn = false; }
-    const mdt = this.hitstop > 0 ? dt * 0.05 : dt;   // hitstop: the pose all but freezes for a beat
-    if (this.hitstop > 0) this.hitstop -= dt;
-    this.mixer.update(mdt);
+    this.mixer.update(adt);
     const a = this.cur;
     if (this.oneShot === 'aim' && a && a === this.actions.attack && a.timeScale !== 0 && a.time >= this.aimPeak) {
       a.time = this.aimPeak; a.setEffectiveTimeScale(0); this.mixer.update(0);   // hold the aim
@@ -2244,6 +2305,7 @@ class Unit {
   }
 }
 const HIT_GLOW = new THREE.Color(1, 0.45, 0.3).multiplyScalar(0.35);   // peak emissive added by a hit
+const HIT_GLOW_TEX = new THREE.Color(1, 0.45, 0.3).multiplyScalar(2);   // the same, times the colour texture
 const HIT_FLASH = 0.09;   // seconds
 
 // Accessories (attached to bones so they follow the animation).
@@ -2353,6 +2415,57 @@ function dressUnit(u) {
   } else if (u.role === 'gunner') {
     attachRifle(u);
   }
+  if (u.proto.def.weapon === 'maul') attachMaul(u);
+}
+
+// A raider's maul (manifest weapon: "maul"), so the overhead smash reaches a target: gripped
+// in the right fist with the haft out of the thumb side, as a hammer is held. The grip is
+// fitted in the rig's bind pose, a T-pose with the palms down, where that axis points straight
+// ahead; from there it follows the hand through every clip. Its materials are the unit's own,
+// so it fades with the body.
+function bindWorld(model, bone) {   // a bone's bind-pose (T-pose) world matrix, in the model's current placement
+  let out = null;
+  model.traverse((o) => {
+    if (out || !o.isSkinnedMesh) return;
+    const j = o.skeleton.bones.indexOf(bone);
+    if (j < 0) return;
+    out = new THREE.Matrix4().copy(o.bindMatrix).invert().premultiply(o.matrixWorld)
+      .multiply(new THREE.Matrix4().copy(o.skeleton.boneInverses[j]).invert());
+  });
+  return out;
+}
+function attachMaul(u) {
+  const hand = u.hand, m = u.model;
+  if (!hand) return;
+  const H = u.height;
+  u.root.updateMatrixWorld(true);
+  const hb = bindWorld(m, hand);
+  if (!hb) return;
+  const tip = findBone(m, [/righthandmiddle\d$/i, /right.*middle/i]);
+  const tb = tip && bindWorld(m, tip);
+  const hp = new THREE.Vector3().setFromMatrixPosition(hb);
+  const along = tb ? new THREE.Vector3().setFromMatrixPosition(tb).sub(hp) : new THREE.Vector3(-0.09 * H, 0, 0);
+  const grip = hp.clone().addScaledVector(along, 0.45);   // the middle of the fist
+  grip.y -= 0.015 * H;                                       // the palm side
+  const own = new Map();
+  const k = new Kit((n) => {
+    let c = own.get(n);
+    if (!c) { c = MAT[n].clone(); c.transparent = u.kind === 'raider'; u.mats.push(c); own.set(n, c); }
+    return c;
+  });
+  k.cyl('steel_dark', 0.016 * H, 0.5 * H, 0, 0, 0.16 * H, { rx: Math.PI / 2, seg: 8 });          // haft
+  k.box('steel_rust', 0.085 * H, 0.17 * H, 0.1 * H, 0, 0, 0.4 * H);                                 // head
+  k.box('hazard_yellow', 0.09 * H, 0.025 * H, 0.105 * H, 0, 0.045 * H, 0.4 * H);                   // bands
+  k.box('hazard_yellow', 0.09 * H, 0.025 * H, 0.105 * H, 0, -0.045 * H, 0.4 * H);
+  k.box('steel_dark', 0.035 * H, 0.035 * H, 0.06 * H, 0, 0, -0.1 * H);                              // pommel
+  const maul = new THREE.Group(); maul.name = 'maul';
+  k.build(maul);
+  maul.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  // haft along +Z (the unit's forward) through the fist, expressed in the hand's bind frame
+  new THREE.Matrix4().copy(hb).invert().multiply(new THREE.Matrix4().makeTranslation(grip.x, grip.y, grip.z))
+    .decompose(maul.position, maul.quaternion, maul.scale);
+  hand.add(maul);
+  u.weapon = maul;
 }
 
 // The gunner's rifle: fitted to the hand while the rig is posed at the attack clip's full-reach
@@ -3201,13 +3314,13 @@ function updateHero(dt) {
     if (!t.alive || !t.active) hero.engage = null;
     else {
       const d = dist2D(hero.pos, t.pos) - t.radius - hero.radius;
-      if (d > (hero.proto.def.meleeRange ?? CFG.hero.range)) {   // meleeRange: the rig's own reach (edge to edge, m)
+      if (d > hero.meleeRange(CFG.hero.range)) {   // meleeRange: the rig's own reach (edge to edge, m)
         hero.repath -= dt;
         if (hero.repath <= 0 || hero.arrived()) { hero.goTo(t.pos.x, t.pos.z, 'run'); hero.repath = 0.35; }
       } else {
         hero.stop(); hero.faceTo(t.pos.x, t.pos.z);
         if (hero.cd <= 0 && !hero.oneShot && Math.abs(wrapPi(hero.yawT - hero.yaw)) < 0.6) {
-          hero.attack(t, CFG.hero.damage, hero.proto.def.hitTime ?? 0.34);   // hitTime: when the rig's strike lands
+          hero.attack(t, CFG.hero.damage, 0.34);   // the manifest's hitTime, when set, says when the rig's strike lands
           hero.cd = CFG.hero.cooldown;
         }
       }
@@ -3289,6 +3402,7 @@ function raiderTarget(r) {
   for (const b of buildings) { if (b.hp <= 0) continue; const d = distToFootprint(r.pos.x, r.pos.z, b); if (d < bd) { bd = d; best = b; } }
   return best;
 }
+const WALL_MARGIN = 0.3;   // m: how much further from a wall than from a unit's collision edge a strike is thrown
 function updateRaider(r, dt) {
   if (!r.alive) return;
   r.retarget -= dt;
@@ -3299,13 +3413,17 @@ function updateRaider(r, dt) {
   }
   const t = r.target;
   if (!t) { r.stop(); return; }
+  // the next strike's reach (manifest meleeRange, edge to edge to a unit) when the rig has one.
+  // A unit's body lies ~0.3 m inside its collision edge; a wall is its own edge, so the raider
+  // stands that much further back from one.
+  const mr = r.meleeRange(null);
   let inRange, gx, gz;
   if (t.isBuilding) {
     const d = distToFootprint(r.pos.x, r.pos.z, t);
-    inRange = d <= CFG.raider.brange;
+    inRange = d <= (mr == null ? CFG.raider.brange : mr + r.radius + WALL_MARGIN);
     gx = clamp(r.pos.x, t.minX, t.maxX); gz = clamp(r.pos.z, t.minZ, t.maxZ);
   } else {
-    inRange = dist2D(r.pos, t.pos) <= CFG.raider.range + t.radius;
+    inRange = dist2D(r.pos, t.pos) <= (mr == null ? CFG.raider.range : mr + r.radius) + t.radius;
     gx = t.pos.x; gz = t.pos.z;
   }
   if (!inRange) {
@@ -3327,14 +3445,17 @@ function resolveHit(attacker, h) {
     return;
   }
   if (!t) return;
+  // h.range: the edge-to-edge reach the strike was thrown at (null = the CFG ranges); the hit
+  // still lands if the target stepped up to ~0.6-0.9 m further away meanwhile
+  const reach = h.range == null ? 0 : h.range + attacker.radius;
   if (t.isBuilding) {
-    if (t.hp <= 0 || distToFootprint(attacker.pos.x, attacker.pos.z, t) > CFG.raider.brange + 0.6) return;
+    if (t.hp <= 0 || distToFootprint(attacker.pos.x, attacker.pos.z, t) > Math.max(CFG.raider.brange, reach && reach + WALL_MARGIN) + 0.6) return;
     _v1.set(clamp(attacker.pos.x, t.minX, t.maxX), 1.2, clamp(attacker.pos.z, t.minZ, t.maxZ));
     damageBuilding(t, h.dmg, _v1);
     spawnSparks(_v1, 5, 0xffb060, 3.5); spawnFlash(_v1, 0xff9040, 0.3, 1.1, 0.16);
     return;
   }
-  if (!t.alive || dist2D(attacker.pos, t.pos) > CFG.raider.range + t.radius + 0.9) return;
+  if (!t.alive || dist2D(attacker.pos, t.pos) > Math.max(CFG.raider.range, reach) + t.radius + 0.9) return;
   damageUnit(t, h.dmg, attacker.kind, attacker.pos.x, attacker.pos.z);
   if (attacker === hero) { attacker.hitstop = t.hitstop = 0.06; cam.shake = 0.12; }
   t.chest(_v1);
@@ -3376,7 +3497,7 @@ function killUnit(u) {
       showAlert('RAID REPELLED', `${raid.kills} raiders down · +${raid.loot} scrap salvaged`, 'good', 4.2);
     }
   } else {
-    u.respawnT = CFG.respawn;
+    u.respawnT = Math.max(CFG.respawn, u.deathTime() + 1);   // a long death clip plays out first
     u.chest(_v2); _v2.y += 0.8;
     floatText(u === hero ? 'Vara is down' : `${u.name} down`, _v2, 'dmg', 1.8);
     if (u === hero) { clearTarget(); fx.moveRing.visible = false; }
@@ -3385,8 +3506,9 @@ function killUnit(u) {
 function updateDeadUnit(u, dt) {
   u.deadT += dt;
   if (u.kind === 'raider') {
-    if (u.deadT > 2.3) {
-      u.fade = clamp(1 - (u.deadT - 2.3) / 1.2, 0, 1);
+    const hold = Math.max(2.3, u.deathTime() + 0.3);   // the body settles before it fades
+    if (u.deadT > hold) {
+      u.fade = clamp(1 - (u.deadT - hold) / 1.2, 0, 1);
       u.setOpacity(u.fade);
       if (u.fade <= 0) { u.active = false; u.root.visible = false; }
     }

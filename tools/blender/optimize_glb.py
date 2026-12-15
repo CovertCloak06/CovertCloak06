@@ -19,11 +19,16 @@ Usage (Blender 4.2 to 5.x):
 them; the report lists them.
 
 Textures: --max-texture N scales every image whose longer side is over N pixels
-down to fit (aspect kept). --image-format JPEG re-encodes every texture as JPEG
-at --image-quality (default 90); AUTO (the default) keeps each source's PNG or
-JPEG. Meshy exports embed three 2048 px maps (about 11 MB of a 14 MB file), so
-a Meshy character for the game wants --max-texture 1024 --image-format JPEG.
-The report lists each output texture's size and bytes.
+down to fit (aspect kept). --image-format JPEG writes every texture as JPEG:
+PNG sources and scaled images are encoded at --image-quality (default 90), while
+a JPEG source that was not scaled is copied as it is (so --image-quality does not
+shrink it). AUTO (the default) keeps each source's PNG or JPEG. Meshy exports
+embed three 2048 px maps (about 11 MB of a 14 MB file), so a Meshy character for
+the game wants --max-texture 1024 --image-format JPEG (about 3 MB). JPEG applies
+to the normal and metallic-roughness maps too, with 4:2:0 chroma: Vara's normal
+map is off by about 4.5 degrees on average, which does not show at the game's
+camera distances; AUTO keeps those maps lossless at about 5.5 MB per character.
+The report lists each output texture's size and bytes (PNG, JPEG and WebP).
 
 Multi-file animations (Meshy and most stores ship one file per clip): each
 --anim file is imported, its action is renamed to the file stem (stem_N when a
@@ -46,6 +51,7 @@ import re
 import struct
 import sys
 import traceback
+from collections import Counter
 
 import bpy
 
@@ -147,18 +153,28 @@ def choose_fps(rates, ends):
 
     Blender stores keys on frames and the exporter samples whole frames from 0 to
     int(last frame), so the rate must be at least the fastest key rate (else keys
-    are dropped) and every clip end should land on a whole frame (else the loop
-    is cut short and hitches). The fastest key rate wins when the ends fall on
-    its grid. When they do not (Meshy keys its 30 fps clips about 48 times a
-    second, so a 1.0333 s walk ends at frame 49.6 at 48 fps), the lowest standard
-    rate at least that fast whose grid every end falls on is used instead.
-    With no usable key rate, the frame grid the clip ends fall on decides.
+    are dropped), the keys of the most common key rate should land on whole frames
+    (else key poses fall between frames and are cut), and every clip end should
+    land on a whole frame (else the loop is cut short and hitches). So the lowest
+    standard rate at least as fast as the fastest key rate that is a multiple of
+    the most common key rate, with every end on its grid, wins. Meshy keys 55 of
+    a clip's 56 channels at 30 Hz and only the hips translation about 48 times a
+    second, which gives 60 for any set of Meshy clips (48 would put the 30 Hz keys
+    between frames, and a 1.0333 s walk would end at frame 49.6). Failing that,
+    the fastest key rate when the ends fall on its grid, else the lowest standard
+    rate at least that fast whose grid every end falls on. With no usable key
+    rate, the frame grid the clip ends fall on decides.
     """
     if rates:
         rate = max(rates)
+        base = Counter(rates).most_common(1)[0][0]
+        candidates = [f for f in STANDARD_FPS if f >= 0.97 * rate]
+        for fps in candidates:
+            if fps % base == 0 and (not ends or on_frame_grid(ends, fps)):
+                return fps
         if ends and not on_frame_grid(ends, rate):
-            for fps in STANDARD_FPS:
-                if fps >= 0.97 * rate and on_frame_grid(ends, fps):
+            for fps in candidates:
+                if on_frame_grid(ends, fps):
                     return fps
         return rate
     if not ends:
@@ -446,9 +462,19 @@ def downscale_images(max_side):
 
 
 def image_dims(raw):
-    """(width, height) of PNG or baseline/progressive JPEG bytes, else None."""
+    """(width, height) of PNG, baseline/progressive JPEG or WebP bytes, else None."""
     if raw[:8] == b"\x89PNG\r\n\x1a\n" and len(raw) >= 24:
         return list(struct.unpack(">II", raw[16:24]))
+    if raw[:4] == b"RIFF" and raw[8:12] == b"WEBP" and len(raw) >= 30:
+        chunk = raw[12:16]
+        if chunk == b"VP8X":  # extended: 24-bit canvas width - 1 and height - 1
+            return [int.from_bytes(raw[24:27], "little") + 1, int.from_bytes(raw[27:30], "little") + 1]
+        if chunk == b"VP8L" and raw[20] == 0x2F:  # lossless: 14-bit width - 1, height - 1
+            bits = int.from_bytes(raw[21:25], "little")
+            return [(bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1]
+        if chunk == b"VP8 " and raw[23:26] == b"\x9d\x01\x2a":  # lossy key frame
+            return [int.from_bytes(raw[26:28], "little") & 0x3FFF, int.from_bytes(raw[28:30], "little") & 0x3FFF]
+        return None
     if raw[:2] == b"\xff\xd8":
         k = 2
         while k + 9 < len(raw):
@@ -676,7 +702,10 @@ def main():
             problems.append("clips missing from the export: %s" % ", ".join(lost))
         if args.max_texture > 0:
             for im in s["images"]:
-                if im["size"] and max(im["size"]) > args.max_texture:
+                if not im["size"]:  # fail closed: an unreadable size could be over the limit
+                    problems.append("texture %s (%s): size unreadable, cannot check --max-texture %d"
+                                    % (im["name"], im["mime"] or "unknown type", args.max_texture))
+                elif max(im["size"]) > args.max_texture:
                     problems.append("texture %s is %dx%d, over --max-texture %d"
                                     % (im["name"], im["size"][0], im["size"][1], args.max_texture))
         return problems
