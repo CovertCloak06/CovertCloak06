@@ -28,7 +28,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 const ASSET_BASE = new URL('./assets/', import.meta.url).href;
 const DRACO_PATH = 'https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/libs/draco/gltf/';
-const VERSION = '0.4.0';
+const VERSION = '0.4.1';
 const QS = new URLSearchParams(location.search);
 const FLAG = (k) => QS.has(k) && QS.get(k) !== '0';
 const DEBUG = FLAG('debug');
@@ -156,7 +156,15 @@ const ZAXIS = new THREE.Vector3(0, 0, 1);
 // 3. RENDERER, SCENE, CAMERA
 // =============================================================================
 const canvas = document.getElementById('scene');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+} catch (err) {
+  // No WebGL (unsupported, switched off or blocked): say so instead of hanging on the loading screen.
+  const box = document.getElementById('loading'), msg = document.getElementById('loading-msg');
+  if (box && msg) { box.classList.add('error'); msg.textContent = 'Can’t start 3D graphics: WebGL is unavailable in this browser'; }
+  throw err;
+}
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.setSize(window.innerWidth, window.innerHeight, false);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -1470,7 +1478,20 @@ const gltfLoader = new GLTFLoader();
   draco.setDecoderPath(DRACO_PATH);
   gltfLoader.setDRACOLoader(draco);
 }
-const loadGLTF = (url) => gltfLoader.loadAsync(url);
+// Hosts that can't serve .glb files (such as a claude.ai artifact) get each model
+// as `<name>.glb.json`, holding {"glb": "<base64 of the .glb bytes>"}. It is
+// fetched as JSON and parsed in memory, so no data: URL is ever fetched.
+async function loadGLTF(url) {
+  if (!/\.glb\.json$/i.test(url)) return gltfLoader.loadAsync(url);
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`HTTP ${r.status} for ${url}`);
+  const { glb } = await r.json();
+  if (typeof glb !== 'string') throw new Error(`${url} has no "glb" field`);
+  const bin = atob(glb);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return gltfLoader.parseAsync(bytes.buffer, url.slice(0, url.lastIndexOf('/') + 1));
+}
 
 async function loadBuildingModel(def, manifest) {
   const file = (manifest.buildings && manifest.buildings[def.id]) || `bld_${def.id}.glb`;
