@@ -53,7 +53,7 @@ const CFG = {
   // clips (manifest hitTime / meleeRange / aoe): a ground slam that hits everything round the
   // impact, and a three-blow combo whose blows cleave everyone within `cleave` degrees of its
   // front. clipDamage is per blow; structures (buildings, the tank) take bdamage. Below `enrage`
-  // of its HP it roars again, then moves 25% faster and strikes 40% sooner.
+  // of its HP it roars again, then moves 25% faster and strikes 40% faster.
   boss: { walk: 0.95, run: 0.95, range: 1.2, brange: 1.4, damage: 26, bdamage: 60, clipDamage: { attack_slam: 55, attack_combo: 26 }, cooldown: 1.5, cleave: 70, scrap: [120, 160], crystals: [5, 8], crystalChance: 1, corpse: 6, mass: 6, every: 5, spawnDist: 44, enrage: 0.5 },
   // The squad: range and damage per shot, seconds between shots, and how far from its post (the
   // gunner: from the turret) a soldier goes after a raider. The assault trooper swings his hammer
@@ -2805,8 +2805,8 @@ function fireBolt(from, target, dmg, style = 'gunner', splash = 0) {
   _v1.subVectors(b.aim, from);
   if (_v1.lengthSq() > 1e-8) b.mesh.quaternion.setFromUnitVectors(ZAXIS, _v1.normalize());
   // turret: a 2.4 m muzzle flash held for 0.15 s (the old 0.08 s flash was gone in two frames)
-  spawnFlash(from, S.flash[0], S.flash[1], S.flash[2], S.flash[3]);
-  pulseLight(from, 0xffa040, S.light);
+  spawnFlash(b.from, S.flash[0], S.flash[1], S.flash[2], S.flash[3]);   // not `from`: it may be _v1, reused above
+  pulseLight(b.from, 0xffa040, S.light);
 }
 function updateFx(dt) {
   for (const b of fx.bolts) {
@@ -3696,8 +3696,8 @@ function updateRaider(r, dt) {
     r.stop(); r.faceTo(gx, gz);
     if (r.cd <= 0 && !r.oneShot && Math.abs(wrapPi(r.yawT - r.yaw)) < 0.7) {
       const clip = r.nextAttack ? r.nextAttack.getClip().name : '';
-      r.attack(t, structure ? st.bdamage : perClip(st.clipDamage, clip, st.damage), 0.36, { cleave: st.cleave || 0 });
-      r.cd = st.cooldown * (r.enraged ? 0.6 : 1) + rand(-0.15, 0.25);
+      r.attack(t, structure ? st.bdamage : perClip(st.clipDamage, clip, st.damage), 0.36, { cleave: st.cleave || 0, ts: r.enraged ? 1.4 : 1 });
+      r.cd = st.cooldown + rand(-0.15, 0.25);   // the boss's long clips outlast it: they set its pace
     }
   }
 }
@@ -3817,7 +3817,7 @@ function damageUnit(u, dmg, src, fromX, fromZ, knock = 1) {
   _v2.set(u.pos.x, u.pos.y + u.height + 0.32, u.pos.z);
   floatText(`-${Math.round(dmg)}`, _v2, u.kind === 'raider' ? 'dmg' : 'hdmg', 0.9, true);
   // the Conqueror enrages below `enrage` of its HP: it roars again, then moves 25% faster and
-  // strikes 40% sooner (updateRaider)
+  // its strikes play 40% faster (updateRaider)
   const st = u.stats;
   if (u.isBoss && st && !u.enraged && u.hp > 0 && u.hp <= u.maxHp * st.enrage) {
     u.enraged = true; u.roarPending = true;
