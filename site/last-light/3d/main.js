@@ -2569,9 +2569,9 @@ function dressUnit(u) {
     lamp.position.set(-0.13 * H, hp.y + 0.1 * H, hp.z + 0.16 * H);
     attachToBone(u, head, lamp);
   }
-  // weapons (manifest weapon / sidearm); a gunner on the stand-in rig still gets his rifle
+  // weapons (manifest weapon / sidearm); a defender on the stand-in rig still gets his rifle
   const def = u.proto.def;
-  if (def.weapon === 'rifle' || (!def.weapon && u.role === 'gunner')) attachRifle(u, def.rifleLength);
+  if (def.weapon === 'rifle' || (!def.weapon && CFG.defense[u.role])) attachRifle(u, def.rifleLength);
   if (def.weapon === 'maul') u.weapon = attachMaul(u);
   if (def.sidearm === 'hammer' && u.actions.melee) {
     const h = attachMaul(u, 'hammer');
@@ -4466,7 +4466,14 @@ async function prewarm() {
   // doesn't stall on a shader compile
   const crewUnits = allUnits.filter((u) => u.kind !== 'raider');
   for (const u of crewUnits) u.setOpacity(0.5);
-  const compile = async () => { try { await renderer.compileAsync(scene, camera); } catch (_) { renderer.compile(scene, camera); } };
+  // compiled for the target the scene really draws into: with bloom that is the composer's linear,
+  // un-tone-mapped buffer, and a program built for the canvas (sRGB, tone-mapped) isn't reused there
+  const target = composer ? composer.readBuffer : null;
+  const compile = async () => {
+    renderer.setRenderTarget(target);
+    try { await renderer.compileAsync(scene, camera); } catch (_) { renderer.compile(scene, camera); }
+    renderer.setRenderTarget(null);
+  };
   await compile();
   for (const u of crewUnits) u.setOpacity(1);
   await compile();
