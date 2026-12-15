@@ -12,3 +12,6 @@ __pycache__/
 .DS_Store
 Thumbs.db
 .netlify
+
+# Raw Meshy downloads (about 14 MB each; re-fetch by task id, see site/last-light/3d/assets/CREDITS.md)
+/assets-src/meshy/**/*.glb

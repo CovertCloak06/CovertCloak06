@@ -1,8 +1,8 @@
 {
   "_doc": [
     "Asset manifest for the Last Light 3D prototype (site/last-light/3d/).",
-    "characters: one entry per rigged GLB in this folder. height = the model's default target height in metres (the game measures the GLB and scales it). clips = per-state clip names that override the fuzzy matcher (states: idle, walk, run, attack, death, hit, emote; emote may be a list). Any state left out is matched by name (Blender/Mixamo prefixes such as Armature| or mixamo.com are ignored): idle/stand, walk, run/sprint/jog, attack/punch/strike/slash/shoot, death/die, hit/hurt. Only walk is required: a missing idle is posed from the first walk frame, a missing run uses walk, a missing attack or death is acted out without a clip (the unit tips over on death). The game measures each walk/run clip's stride from the foot bones (names like FootL, LeftFoot, foot.L) and plays it at the speed that keeps planted feet still; refSpeed {walk, run} (optional) overrides that with the ground speed in m/s at which the clip plays at timeScale 1 for a character of this height. Every clip is also baked into a lowest-point curve so poses stay on the ground; runBounce (default 0.35) is how much of the run clip's own bounce is kept. yawOffsetDeg turns a model that does not face +Z. tintMaterials / armorMaterials name the materials that get the role colour / the dark armour colour; for textured models every material is lightly tinted instead.",
-    "units: which character each game unit uses, plus its target height and HP. Colours follow the art bible (dark gunmetal armour, role colour on small parts): tint = body colour (tintMaterials), armor = the dark armour colour (armorMaterials), accent = the role colour on the shoulder pads, emissive (optional) = eye/visor glow. To swap in a Meshy rig, add it under characters (for example \"vara\": {\"file\": \"vara.glb\", \"height\": 1.75}) and set units.hero.model to \"vara\".",
+    "characters: one entry per rigged GLB in this folder. height = the model's default target height in metres (the game measures the GLB and scales it). clips = per-state clip names that override the fuzzy matcher (states: idle, walk, run, attack, death, hit, emote; emote may be a list). Any state left out is matched by name (Blender/Mixamo prefixes such as Armature| or mixamo.com are ignored): idle/stand, walk, run/sprint/jog, attack/punch/strike/slash/shoot, death/die, hit/hurt. Only walk is required: a missing idle is posed from the first walk frame, a missing run uses walk, a missing attack or death is acted out without a clip (the unit tips over on death). The game measures each walk/run clip's stride from the foot bones (names like FootL, LeftFoot, foot.L) and plays it at the speed that keeps planted feet still; refSpeed {walk, run} (optional) overrides that with the ground speed in m/s at which the clip plays at timeScale 1 for a character of this height. Every clip is also baked into a lowest-point curve so poses stay on the ground; runBounce (default 0.35) is how much of the run clip's own bounce is kept. yawOffsetDeg turns a model that does not face +Z. tintMaterials / armorMaterials name the materials that get the role colour / the dark armour colour; for textured models every material is lightly tinted instead, unless keepMaterials is true (authored textures, such as a Meshy rig, keep their own colours). accessories: false skips the stand-in pads, lamps, packs, capes and spikes the game adds to untextured rigs (the hero ring and the gunner's rifle stay). hitTime (seconds) is when the attack clip's strike lands for the hero (default 0.34), and meleeRange (metres, edge to edge) how close the hero stands to strike, so a shorter reach still connects (default CFG.hero.range, 0.5).",
+    "units: which character each game unit uses, plus its target height and HP. Colours follow the art bible (dark gunmetal armour, role colour on small parts): tint = body colour (tintMaterials), armor = the dark armour colour (armorMaterials), accent = the role colour on the shoulder pads, emissive (optional) = eye/visor glow. To swap in a Meshy rig, run it through tools/blender/optimize_glb.py (one --anim per clip, --max-texture 1024 --image-format JPEG), add it under characters (as \"vara\" is) and point the unit's model at it.",
     "buildings: GLB per building id. A missing or broken file falls back to a procedural stand-in with the same node contract."
   ],
   "version": 1,
@@ -15,10 +15,20 @@
       "clips": { "emote": ["Wave", "ThumbsUp", "Yes"] },
       "tintMaterials": ["Main"],
       "armorMaterials": ["Grey"]
+    },
+    "vara": {
+      "file": "vara.glb",
+      "credit": "Generated for Last Light with Meshy (image to 3D, auto-rig, animation library) from the project's own crew art",
+      "height": 1.85,
+      "yawOffsetDeg": 0,
+      "keepMaterials": true,
+      "accessories": false,
+      "hitTime": 0.29,
+      "meleeRange": 0.3
     }
   },
   "units": {
-    "hero":      { "name": "Vara",      "model": "crew_robot", "height": 1.85, "tint": "#3a3632", "accent": "#c9782a", "armor": "#26282c", "hp": 240 },
+    "hero":      { "name": "Vara",      "model": "vara",       "height": 1.85, "tint": "#3a3632", "accent": "#c9782a", "armor": "#26282c", "hp": 240 },
     "engineer":  { "name": "Engineer",  "model": "crew_robot", "height": 1.78, "tint": "#2e3136", "accent": "#d2a51f", "armor": "#25272b", "hp": 120 },
     "gunner":    { "name": "Gunner",    "model": "crew_robot", "height": 1.84, "tint": "#2e3136", "accent": "#7d8c4f", "armor": "#25272b", "hp": 150 },
     "medic":     { "name": "Medic",     "model": "crew_robot", "height": 1.76, "tint": "#2e3136", "accent": "#d8dcd4", "armor": "#25272b", "hp": 110 },

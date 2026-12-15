@@ -28,7 +28,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 const ASSET_BASE = new URL('./assets/', import.meta.url).href;
 const DRACO_PATH = 'https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/libs/draco/gltf/';
-const VERSION = '0.4.1';
+const VERSION = '0.5.0';
 const QS = new URLSearchParams(location.search);
 const FLAG = (k) => QS.has(k) && QS.get(k) !== '0';
 const DEBUG = FLAG('debug');
@@ -1958,6 +1958,7 @@ class Unit {
     const armor = spec.armor ? new THREE.Color(spec.armor) : null;
     const emi = spec.emissive ? new THREE.Color(spec.emissive) : null;
     const raider = spec.kind === 'raider';
+    const keep = !!def.keepMaterials;   // authored PBR textures (Meshy rigs) keep their own colours
     const cache = new Map();
     this.flashMats = [];
     const conv = (m) => {
@@ -1965,7 +1966,9 @@ class Unit {
       if (c) return c;
       c = m.clone();
       if (tintNames.includes(m.name) || (!tintNames.length && c.emissive)) this.flashMats.push(c);
-      if (tintNames.includes(m.name)) {
+      if (keep) {
+        // no recolouring: per-unit clones only, so hit flashes and fades stay per unit
+      } else if (tintNames.includes(m.name)) {
         c.color.copy(tint); c.metalness = 0.5; c.roughness = 0.46;
         if (emi) { c.emissive.copy(emi); c.emissiveIntensity = 0.05; }
       } else if (armorNames.includes(m.name)) {
@@ -2253,6 +2256,9 @@ function attachToBone(unit, bone, obj) {
 function dressUnit(u) {
   const m = u.model, H = u.height;
   const torso = u.torso;
+  // A modelled character (accessories: false) already wears its armour, lamp and pack: it gets
+  // no stand-in pads, spikes, cloaks or lamps, only the gameplay parts (hero ring, gunner rifle).
+  const bare = u.proto.def.accessories === false;
   const head = findBone(m, [/^head$/i, /head$/i]);
   const shL = findBone(m, [/^shoulderl$/i, /leftshoulder/i, /shoulder.?l$/i, /upperarm.?l$/i]);
   const shR = findBone(m, [/^shoulderr$/i, /rightshoulder/i, /shoulder.?r$/i, /upperarm.?r$/i]);
@@ -2262,13 +2268,13 @@ function dressUnit(u) {
   const own = (mat) => { const c = mat.clone(); u.mats.push(c); return c; };   // fades with the unit
   // Role colour on shoulder pads (the body itself is dark armour).
   const pad = new THREE.BoxGeometry(0.18 * H, 0.06 * H, 0.17 * H);
-  for (const [bone, side] of [[shL, 1], [shR, -1]]) {
+  for (const [bone, side] of bare ? [] : [[shL, 1], [shR, -1]]) {
     const bp = bone ? bone.getWorldPosition(new THREE.Vector3()) : new THREE.Vector3(side * 0.3 * H, H * 0.62, 0);
     const p = new THREE.Mesh(pad, u.accentMat);
     p.position.set(bp.x + side * 0.03 * H, bp.y + 0.075 * H, bp.z); p.rotation.z = -side * 0.32; p.castShadow = true;
     attachToBone(u, bone, p);
   }
-  if (u.kind === 'raider') {
+  if (u.kind === 'raider' && !bare) {
     // Bone-coloured spikes, long enough to break the silhouette against the dark body.
     const spikeMat = new THREE.MeshStandardMaterial({ name: 'raider_spike', color: 0x9a8f80, metalness: 0.3, roughness: 0.5, transparent: true });
     u.mats.push(spikeMat);
@@ -2303,23 +2309,25 @@ function dressUnit(u) {
     attachToBone(u, torso, cloak);
     u.cloth.push({ mesh: cloak, base: pa.array.slice(), w: cw, h: ch, phase: u.clothT });
   } else if (u.kind === 'hero') {
-    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.035 * H, 10, 8), own(MAT.EMI_amber));
-    lamp.position.set(0.12 * H, hp.y + 0.12 * H, hp.z + 0.17 * H);
-    attachToBone(u, head, lamp);
-    // A slim rusted pack (the old one hid her torso from the follow camera) with a wide strip light.
-    const pack = new THREE.Mesh(new THREE.BoxGeometry(0.22 * H, 0.2 * H, 0.1 * H), own(MAT.steel_rust));
-    pack.position.set(0, tp.y + 0.06 * H, tp.z - 0.17 * H); pack.castShadow = true;
-    attachToBone(u, torso, pack);
-    const stripMat = own(MAT.EMI_amber); stripMat.emissiveIntensity = 1.2;
-    const strip = new THREE.Mesh(new THREE.BoxGeometry(0.2 * H, 0.05 * H, 0.01 * H), stripMat);
-    strip.position.set(0, tp.y + 0.1 * H, tp.z - 0.225 * H);
-    attachToBone(u, torso, strip);
+    if (!bare) {
+      const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.035 * H, 10, 8), own(MAT.EMI_amber));
+      lamp.position.set(0.12 * H, hp.y + 0.12 * H, hp.z + 0.17 * H);
+      attachToBone(u, head, lamp);
+      // A slim rusted pack (the old one hid her torso from the follow camera) with a wide strip light.
+      const pack = new THREE.Mesh(new THREE.BoxGeometry(0.22 * H, 0.2 * H, 0.1 * H), own(MAT.steel_rust));
+      pack.position.set(0, tp.y + 0.06 * H, tp.z - 0.17 * H); pack.castShadow = true;
+      attachToBone(u, torso, pack);
+      const stripMat = own(MAT.EMI_amber); stripMat.emissiveIntensity = 1.2;
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.2 * H, 0.05 * H, 0.01 * H), stripMat);
+      strip.position.set(0, tp.y + 0.1 * H, tp.z - 0.225 * H);
+      attachToBone(u, torso, strip);
+    }
     // Faint amber ground ring that marks Vara in a scrum (distinct from the red target ring).
     const ring = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.64, 40).rotateX(-Math.PI / 2),
       new THREE.MeshBasicMaterial({ color: 0xffa040, transparent: true, opacity: 0.25, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
     ring.position.y = 0.03; ring.renderOrder = 1; ring.name = 'hero_ring';
     u.root.add(ring); u.ring = ring;
-  } else if (u.role === 'commander') {
+  } else if (u.role === 'commander' && !bare) {
     const cw = 0.55 * H, ch = 0.66 * H;
     const g = new THREE.PlaneGeometry(cw, ch, 5, 7);
     g.translate(0, -ch / 2, 0);
@@ -2330,7 +2338,7 @@ function dressUnit(u) {
     cape.position.set(0, tp.y + 0.15 * H, tp.z - 0.17 * H); cape.castShadow = true; cape.frustumCulled = false;
     attachToBone(u, torso, cape);
     u.cloth.push({ mesh: cape, base: pa.array.slice(), w: cw, h: ch, phase: u.clothT + 1.1 });
-  } else if (u.role === 'medic') {
+  } else if (u.role === 'medic' && !bare) {
     const cross = new THREE.Group();
     const cm = MAT.EMI_green;
     const a = new THREE.Mesh(new THREE.BoxGeometry(0.1 * H, 0.03 * H, 0.012 * H), cm);
@@ -2338,7 +2346,7 @@ function dressUnit(u) {
     cross.add(a, b);
     cross.position.set(0.0, tp.y + 0.1 * H, tp.z + 0.2 * H);
     attachToBone(u, torso, cross);
-  } else if (u.role === 'engineer') {
+  } else if (u.role === 'engineer' && !bare) {
     const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.08 * H, 0.04 * H, 0.04 * H), MAT.EMI_amber);
     lamp.position.set(-0.13 * H, hp.y + 0.1 * H, hp.z + 0.16 * H);
     attachToBone(u, head, lamp);
@@ -3193,13 +3201,13 @@ function updateHero(dt) {
     if (!t.alive || !t.active) hero.engage = null;
     else {
       const d = dist2D(hero.pos, t.pos) - t.radius - hero.radius;
-      if (d > CFG.hero.range) {
+      if (d > (hero.proto.def.meleeRange ?? CFG.hero.range)) {   // meleeRange: the rig's own reach (edge to edge, m)
         hero.repath -= dt;
         if (hero.repath <= 0 || hero.arrived()) { hero.goTo(t.pos.x, t.pos.z, 'run'); hero.repath = 0.35; }
       } else {
         hero.stop(); hero.faceTo(t.pos.x, t.pos.z);
         if (hero.cd <= 0 && !hero.oneShot && Math.abs(wrapPi(hero.yawT - hero.yaw)) < 0.6) {
-          hero.attack(t, CFG.hero.damage, 0.34);
+          hero.attack(t, CFG.hero.damage, hero.proto.def.hitTime ?? 0.34);   // hitTime: when the rig's strike lands
           hero.cd = CFG.hero.cooldown;
         }
       }

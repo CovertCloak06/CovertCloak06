@@ -11,11 +11,19 @@ Usage (Blender 4.2 to 5.x):
       --python tools/blender/optimize_glb.py -- \
       --in model.glb --out site/last-light/3d/assets/name.glb \
       [--max-tris 15000] [--report report.json] \
-      [--anim walk.glb --anim run.glb ...] [--rename walk=Walking ...] [--in-place]
+      [--anim walk.glb --anim run.glb ...] [--rename walk=Walking ...] [--in-place] \
+      [--max-texture 1024] [--image-format JPEG] [--image-quality 90]
 
 --max-tris 0 (the default) skips decimation. Meshes that carry shape keys
 (morph targets) are never decimated, because Blender cannot apply a modifier to
 them; the report lists them.
+
+Textures: --max-texture N scales every image whose longer side is over N pixels
+down to fit (aspect kept). --image-format JPEG re-encodes every texture as JPEG
+at --image-quality (default 90); AUTO (the default) keeps each source's PNG or
+JPEG. Meshy exports embed three 2048 px maps (about 11 MB of a 14 MB file), so
+a Meshy character for the game wants --max-texture 1024 --image-format JPEG.
+The report lists each output texture's size and bytes.
 
 Multi-file animations (Meshy and most stores ship one file per clip): each
 --anim file is imported, its action is renamed to the file stem (stem_N when a
@@ -60,7 +68,18 @@ def parse_args():
                    help="rename a clip in the output; repeatable")
     p.add_argument("--in-place", action="store_true",
                    help="zero the root bone's horizontal translation in every clip")
+    p.add_argument("--max-texture", type=int, default=0,
+                   help="downscale textures whose longer side exceeds this many pixels; 0 = keep")
+    p.add_argument("--image-format", choices=("AUTO", "JPEG", "WEBP"), default="AUTO",
+                   help="texture format: AUTO keeps each source's PNG/JPEG, JPEG converts all, "
+                        "WEBP needs EXT_texture_webp in the viewer")
+    p.add_argument("--image-quality", type=int, default=90,
+                   help="JPEG/WebP quality, 1-100 (default 90)")
     a = p.parse_args(argv)
+    if a.max_texture < 0:
+        p.error("--max-texture must be 0 or more")
+    if not 1 <= a.image_quality <= 100:
+        p.error("--image-quality must be between 1 and 100")
     a.renames = {}
     for r in a.rename:
         if "=" not in r or not r.split("=", 1)[0] or not r.split("=", 1)[1]:
@@ -99,16 +118,11 @@ def gltf_json(path):
 STANDARD_FPS = (24, 25, 30, 48, 50, 60, 90, 120)
 
 
-def detect_clip_fps(j):
-    """Key rate of the clips, from the sampler time accessors.
-
-    Each sampler with n keys from t0 to t1 runs at (n - 1) / (t1 - t0) keys per
-    second; that is snapped to a standard rate within 3% and the highest rate
-    over all samplers wins (a 2-key constant channel says nothing). Blender
-    stores keys on frames and the exporter samples per frame, so importing a
-    30 fps clip into a 24 fps scene would drop keys and put a hitch in loops.
-    Falls back to the frame grid the clip lengths fall on.
-    """
+def clip_timing(j):
+    """Key rates (keys per second, snapped to a standard rate within 3%) and end
+    times of every sampler in a parsed glTF. Each sampler with n keys from t0 to
+    t1 runs at (n - 1) / (t1 - t0) keys per second; a 2-key constant channel says
+    nothing about the rate."""
     acc = j.get("accessors", [])
     rates, ends = [], []
     for a in j.get("animations", []):
@@ -121,29 +135,75 @@ def detect_clip_fps(j):
                 r = (n - 1) / (float(mx[0]) - float(mn[0]))
                 near = min(STANDARD_FPS, key=lambda f: abs(f - r))
                 rates.append(near if abs(near - r) <= 0.03 * near else int(round(r)))
+    return rates, ends
+
+
+def on_frame_grid(ends, fps):
+    return all(abs(t * fps - round(t * fps)) < 0.02 for t in ends)
+
+
+def choose_fps(rates, ends):
+    """Scene frame rate for importing clips with these key rates and end times.
+
+    Blender stores keys on frames and the exporter samples whole frames from 0 to
+    int(last frame), so the rate must be at least the fastest key rate (else keys
+    are dropped) and every clip end should land on a whole frame (else the loop
+    is cut short and hitches). The fastest key rate wins when the ends fall on
+    its grid. When they do not (Meshy keys its 30 fps clips about 48 times a
+    second, so a 1.0333 s walk ends at frame 49.6 at 48 fps), the lowest standard
+    rate at least that fast whose grid every end falls on is used instead.
+    With no usable key rate, the frame grid the clip ends fall on decides.
+    """
     if rates:
-        return max(rates)
+        rate = max(rates)
+        if ends and not on_frame_grid(ends, rate):
+            for fps in STANDARD_FPS:
+                if fps >= 0.97 * rate and on_frame_grid(ends, fps):
+                    return fps
+        return rate
     if not ends:
         return None
     for fps in (24, 30, 25, 60, 50, 120):
-        if all(abs(t * fps - round(t * fps)) < 0.02 for t in ends):
+        if on_frame_grid(ends, fps):
             return fps
     return 60
 
 
-def file_fps(path):
-    ext = os.path.splitext(path)[1].lower()
-    if ext in (".glb", ".gltf"):
-        return detect_clip_fps(gltf_json(path))
-    return None
+def detect_clip_fps(j):
+    return choose_fps(*clip_timing(j))
 
 
 def set_scene_fps(paths):
-    rates = [r for r in (file_fps(p) for p in paths) if r]
-    if rates:
-        bpy.context.scene.render.fps = max(rates)
+    """Set the scene frame rate from the clips of every input file together."""
+    rates, ends = [], []
+    for p in paths:
+        if os.path.splitext(p)[1].lower() in (".glb", ".gltf"):
+            r, e = clip_timing(gltf_json(p))
+            rates += r
+            ends += e
+    fps = choose_fps(rates, ends)
+    if fps:
+        bpy.context.scene.render.fps = fps
         bpy.context.scene.render.fps_base = 1.0
-    return max(rates) if rates else None
+    return fps
+
+
+def snap_action_ranges(tol=0.05):
+    """Give each action whose key range ends within tol of a whole frame a manual
+    frame range on those whole frames. Keys imported at t * fps land on float
+    frames such as 61.99999 (float32 times), and the exporter samples from
+    int(start) to int(end), which would drop the clip's last frame."""
+    snapped = []
+    for act in bpy.data.actions:
+        fs, fe = float(act.frame_range[0]), float(act.frame_range[1])
+        rs, re_ = round(fs), round(fe)
+        if (fs, fe) == (rs, re_) or abs(fs - rs) > tol or abs(fe - re_) > tol or re_ <= rs:
+            continue
+        act.use_frame_range = True
+        act.frame_start = rs
+        act.frame_end = re_
+        snapped.append({"action": act.name, "from": [round(fs, 4), round(fe, 4)], "to": [rs, re_]})
+    return snapped
 
 
 def import_model(path):
@@ -368,6 +428,47 @@ def remove_empty_vertex_groups(ob):
     return len(names)
 
 
+# ---------------------------------------------------------------- textures
+def downscale_images(max_side):
+    """Scale every image whose longer side is over max_side down to fit it, aspect
+    kept. Scaling marks the image dirty, so the exporter re-encodes it from the
+    new pixels instead of copying the original embedded bytes."""
+    scaled = []
+    for img in bpy.data.images:
+        w, h = int(img.size[0]), int(img.size[1])
+        if w <= 0 or h <= 0 or max(w, h) <= max_side:
+            continue
+        k = max_side / float(max(w, h))
+        nw, nh = max(1, int(round(w * k))), max(1, int(round(h * k)))
+        img.scale(nw, nh)
+        scaled.append({"image": img.name, "from": [w, h], "to": [nw, nh]})
+    return scaled
+
+
+def image_dims(raw):
+    """(width, height) of PNG or baseline/progressive JPEG bytes, else None."""
+    if raw[:8] == b"\x89PNG\r\n\x1a\n" and len(raw) >= 24:
+        return list(struct.unpack(">II", raw[16:24]))
+    if raw[:2] == b"\xff\xd8":
+        k = 2
+        while k + 9 < len(raw):
+            if raw[k] != 0xFF:
+                k += 1
+                continue
+            marker = raw[k + 1]
+            if marker == 0xFF:  # fill byte
+                k += 1
+                continue
+            if marker in (0xC0, 0xC1, 0xC2):  # start of frame: height, then width
+                h, w = struct.unpack(">HH", raw[k + 5:k + 9])
+                return [w, h]
+            if marker == 0x01 or 0xD0 <= marker <= 0xD9:  # markers without a length
+                k += 2
+                continue
+            k += 2 + struct.unpack(">H", raw[k + 2:k + 4])[0]
+    return None
+
+
 # ---------------------------------------------------------------- report helpers
 def rest_bbox(meshes, armatures):
     saved = {a.name: a.data.pose_position for a in armatures}
@@ -398,23 +499,49 @@ def rest_bbox(meshes, armatures):
             "depth": round(hi[1] - lo[1], 4)}
 
 
-def read_glb_json(path):
+def read_glb(path):
+    """(json, binary chunk or b'') of a GLB file."""
     with open(path, "rb") as f:
         data = f.read()
     magic, _version, _length = struct.unpack_from("<4sII", data, 0)
     if magic != b"glTF":
         raise ValueError("not a GLB: %s" % path)
     off = 12
-    while off < len(data):
+    js, binary = None, b""
+    while off + 8 <= len(data):
         clen, ctype = struct.unpack_from("<II", data, off)
         if ctype == 0x4E4F534A:  # JSON
-            return json.loads(data[off + 8:off + 8 + clen].decode("utf-8"))
+            js = json.loads(data[off + 8:off + 8 + clen].decode("utf-8"))
+        elif ctype == 0x004E4942:  # BIN
+            binary = data[off + 8:off + 8 + clen]
         off += 8 + clen
-    raise ValueError("GLB has no JSON chunk: %s" % path)
+    if js is None:
+        raise ValueError("GLB has no JSON chunk: %s" % path)
+    return js, binary
+
+
+def read_glb_json(path):
+    return read_glb(path)[0]
+
+
+def glb_images(j, binary):
+    """Each embedded image: name, mime type, bytes and pixel size."""
+    out = []
+    views = j.get("bufferViews", [])
+    for img in j.get("images", []):
+        entry = {"name": img.get("name", ""), "mime": img.get("mimeType", ""), "bytes": None, "size": None}
+        if "bufferView" in img and binary:
+            bv = views[img["bufferView"]]
+            start = bv.get("byteOffset", 0)
+            raw = binary[start:start + bv["byteLength"]]
+            entry["bytes"] = len(raw)
+            entry["size"] = image_dims(raw)
+        out.append(entry)
+    return out
 
 
 def glb_summary(path):
-    j = read_glb_json(path)
+    j, binary = read_glb(path)
     acc = j.get("accessors", [])
     tris = 0
     for m in j.get("meshes", []):
@@ -442,11 +569,11 @@ def glb_summary(path):
             morphs.append({"mesh": m.get("name"), "targets": names})
     return {"triangles": tris, "bones": len(joints), "skins": len(j.get("skins", [])),
             "clips": clips, "materials": [m.get("name") for m in j.get("materials", [])],
-            "morph_targets": morphs, "bytes": os.path.getsize(path)}
+            "morph_targets": morphs, "images": glb_images(j, binary), "bytes": os.path.getsize(path)}
 
 
 # ---------------------------------------------------------------- export
-def export_glb(final_path, validate=None):
+def export_glb(final_path, validate=None, image_format="AUTO", image_quality=90):
     out_dir = os.path.dirname(os.path.abspath(final_path))
     os.makedirs(out_dir, exist_ok=True)
     tmp = os.path.join(out_dir, ".%s.%d.tmp.glb" % (os.path.basename(final_path), os.getpid()))
@@ -456,7 +583,8 @@ def export_glb(final_path, validate=None):
         export_extras=False, export_animations=True, export_animation_mode="ACTIONS",
         export_anim_single_armature=True, export_force_sampling=True,
         export_skins=True, export_influence_nb=MAX_INFLUENCES, export_all_influences=False,
-        export_morph=True, export_materials="EXPORT", export_image_format="AUTO",
+        export_morph=True, export_materials="EXPORT", export_image_format=image_format,
+        export_image_quality=image_quality, export_jpeg_quality=image_quality,
         export_texcoords=True, export_normals=True, export_tangents=False,
         export_draco_mesh_compression_enable=False,
     )
@@ -510,6 +638,7 @@ def main():
         for m in merged:
             if m["action"] == old:
                 m["action"] = act.name
+    snapped_ranges = snap_action_ranges()
     in_place = make_in_place(armatures[0], list(bpy.data.actions)) if args.in_place and armatures else None
     in_actions = sorted(a.name for a in bpy.data.actions)
     tris_in = sum(mesh_tris(o.data) for o in meshes)
@@ -531,6 +660,8 @@ def main():
                 bpy.ops.object.material_slot_remove_unused()
 
     bpy.data.orphans_purge(do_local_ids=True, do_linked_ids=True, do_recursive=True)
+    # after the purge, so the copies of the maps that came in with each --anim file are gone
+    scaled = downscale_images(args.max_texture) if args.max_texture > 0 else []
 
     height = rest_bbox(meshes, armatures)
 
@@ -543,9 +674,14 @@ def main():
         lost = [n for n in in_actions if n not in got]
         if lost:
             problems.append("clips missing from the export: %s" % ", ".join(lost))
+        if args.max_texture > 0:
+            for im in s["images"]:
+                if im["size"] and max(im["size"]) > args.max_texture:
+                    problems.append("texture %s is %dx%d, over --max-texture %d"
+                                    % (im["name"], im["size"][0], im["size"][1], args.max_texture))
         return problems
 
-    export_glb(out, validate)
+    export_glb(out, validate, args.image_format, args.image_quality)
 
     summary = glb_summary(out)
     report = {
@@ -568,9 +704,14 @@ def main():
         "rest_height": height["height"] if height else None,
         "bytes": summary["bytes"],
         "fps": fps,
+        "frame_ranges_snapped": snapped_ranges,
         "merged_animations": merged,
         "renamed": renamed,
         "in_place": in_place,
+        "textures": summary["images"],
+        "textures_scaled": scaled,
+        "image_format": args.image_format,
+        "image_quality": args.image_quality,
     }
     if len(summary["clips"]) < len(in_actions):
         report["warning"] = "fewer clips exported (%d) than actions imported (%d)" % (

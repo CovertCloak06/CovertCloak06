@@ -23,6 +23,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, "site", "last-light", "3d")
+MAX_TEXT_FILE = 16 * 1024 * 1024  # artifact limit per text file; base64 adds a third to each GLB
 
 SEARCH = (
     "A playable 3D colony-defense game set at night on a dark alien world. "
@@ -93,6 +94,10 @@ def main():
         dest = os.path.join(out, "assets", wrap(name))
         with open(dest, "w", encoding="ascii") as f:
             json.dump({"glb": base64.b64encode(data).decode("ascii")}, f)
+        if os.path.getsize(dest) > MAX_TEXT_FILE:
+            sys.exit(f"{wrap(name)} is {os.path.getsize(dest):,} bytes, over the artifact limit of "
+                     f"{MAX_TEXT_FILE:,} per text file: shrink {name} first (optimize_glb.py "
+                     "--max-texture 1024 --image-format JPEG keeps a Meshy character near 3 MB)")
         files["assets/" + wrap(name)] = dest
         print(f"{name}: {len(data):,} bytes -> {os.path.getsize(dest):,} bytes", file=sys.stderr)
 
