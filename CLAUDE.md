@@ -36,12 +36,12 @@ The only active objective in this repository is developing **Last Light**, a dar
 
 - Current build: `site/last-light/index.html`, a single file of vanilla JavaScript and DOM UI with no build step. Saves live in localStorage under `lastLightSave_v2`; migrate old saves whenever the format changes.
 - Art direction: dark industrial sci-fi. Rusted steel plating, amber and orange emissive lights, red banners with the colony's chevron emblem, hazard stripes, a cyan-glass greenhouse, and heavily armoured crew.
-- 3D prototype (the WoW-style direction): `site/last-light/3d/`, ES modules with three.js loaded through an import map, so serve `site/` over HTTP (`python3 -m http.server --directory site`) rather than opening the file. `assets/manifest.json` maps units and buildings to GLBs; a new rigged character goes in by adding it there. Test hooks live on `window.__LL`.
+- 3D build (three.js, the WoW-style direction): `site/last-light/3d/`, ES modules with three.js loaded through an import map, so serve `site/` over HTTP (`python3 -m http.server --directory site`) rather than opening the file. `assets/manifest.json` maps units and buildings to GLBs; a new rigged character goes in by adding it there. Test hooks live on `window.__LL`.
 - Asset pipeline: `tools/blender/build_colony_kit.py` rebuilds the six building GLBs, byte-identical on every run. `tools/blender/optimize_glb.py` prepares a rigged character such as a Meshy export (one `--anim` per animation file) before it goes into `assets/`. Pass `--python-exit-code 1` to Blender so failures exit non-zero.
 
 ## Engine
 
-Not established yet. The shipped build uses no engine (vanilla JavaScript and DOM), and the 3D prototype uses three.js as a candidate only. Record the decision here once the user confirms it; only then add engine-specific integrations.
+three.js in the browser (WebGL), confirmed by the user on 2026-12-15. The import map in `site/last-light/3d/index.html` pins it to `three@0.170.0`; upgrade only on purpose, and read the docs for the pinned version. three.js needs no engine MCP server or editor plugin. The shipped DOM build (`site/last-light/index.html`) predates this decision and uses no engine.
 
 ## Testing
 
