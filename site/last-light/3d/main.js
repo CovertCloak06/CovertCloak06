@@ -4148,6 +4148,7 @@ class Vehicle {
     this.yaw = TANK_FACE; this.speed = 0; this.goal = null; this.route = [];
     this.turretYaw = 0; this.target = null; this.cd = 0; this.barrel = 0; this.kick = 9;
     this.flash = 0; this.lastFlashT = -99; this.lastHit = -99; this.respawnT = 0; this.smokeT = 0; this.dustT = 0; this.dustSide = 0;
+    this.navBox = null;   // set while the hull stands still (setNavBlock)
     this.place(TANK_LANE[0].x, TANK_LANE[0].z, TANK_FACE);
     this.plate = makePlate(this.name, 'crew');
     scene.add(this.root);
@@ -4195,6 +4196,23 @@ class Vehicle {
     p.x += nx * c + nz * s; p.z += -nx * s + nz * c;
     return true;
   }
+  // While it stands (parked, holding the gap, or a wreck) the hull is a nav obstacle like a building:
+  // paths go round it and a goal on it moves to its edge. It leaves the nav graph to drive.
+  setNavBlock(on) {
+    if (!!this.navBox === on) return;
+    if (this.navBox) navBoxes.splice(navBoxes.indexOf(this.navBox), 1);
+    this.navBox = null;
+    if (on) {
+      const c = Math.cos(this.yaw), s = Math.sin(this.yaw), ac = Math.abs(c), as = Math.abs(s);
+      const x = this.pos.x + this.cx * c + this.cz * s, z = this.pos.z - this.cx * s + this.cz * c;
+      const ex = this.hx * ac + this.hz * as, ez = this.hx * as + this.hz * ac;   // axis-aligned bounds of the hull
+      this.navBox = { minX: x - ex, minZ: z - ez, maxX: x + ex, maxZ: z + ez, vehicle: true };
+      navBoxes.push(this.navBox);
+    }
+    navBuild();
+    // units already on their way re-plan to the same goal
+    for (const u of allUnits) if (u.active && u.alive && u.pathI < u.path.length) { const g = u.path[u.path.length - 1]; u.goTo(g.x, g.z, u.mode); }
+  }
   // The waypoints from the nearest point of the lane on to its hold end (toHold) or back to the bay.
   goLane(toHold) {
     const L = TANK_LANE, p = this.pos;
@@ -4212,7 +4230,7 @@ class Vehicle {
     const C = CFG.tank, p = this.pos;
     // orders: hold the barricade gap while a raid is on, park in the bay otherwise
     const goal = raid.active ? 'hold' : 'park';
-    if (goal !== this.goal) { this.goal = goal; this.route = this.goLane(goal === 'hold'); }
+    if (goal !== this.goal) { this.goal = goal; this.route = this.goLane(goal === 'hold'); this.setNavBlock(false); }
     // drive the route: turn on the spot toward a waypoint well off the nose, else drive on with a
     // gentle steer, easing off into the last one; at the end square up to face north
     let want = 0;
@@ -4227,12 +4245,33 @@ class Vehicle {
       }
     } else this.yaw = approachAngle(this.yaw, TANK_FACE, C.turn * 0.6 * dt);
     this.yaw = wrapPi(this.yaw);
+    // give way: a friendly just ahead of the nose stops the tank, which nudges it aside at a walk
+    // (toward the nearer track unless a wall stands there) instead of carrying it along the lane
+    if (want > 0) {
+      const c = Math.cos(this.yaw), s = Math.sin(this.yaw);
+      for (const u of friendlies) {
+        if (!u.alive) continue;
+        this.toLocal(u.pos.x, u.pos.z, _lp);
+        const r = u.radius, lz = _lp.z + this.cz;
+        if (Math.abs(_lp.x) >= this.hx + r || _lp.z <= this.hz - 0.3 || _lp.z >= this.hz + r + 1.0) continue;
+        want = 0;
+        let side = _lp.x < 0 ? -1 : 1;
+        const lx = this.cx + side * (this.hx + r + 0.05);
+        _cp.x = p.x + lx * c + lz * s; _cp.z = p.z - lx * s + lz * c;
+        const qx = _cp.x, qz = _cp.z;
+        collideWithObstacles(_cp, r);
+        if (Math.abs(_cp.x - qx) + Math.abs(_cp.z - qz) > 1e-4) side = -side;   // a wall that side (turret, lamps)
+        u.pos.x += side * 2.4 * dt * c; u.pos.z -= side * 2.4 * dt * s;
+      }
+    }
     this.speed = damp(this.speed, want, want > this.speed ? 1.6 : 4, dt);
     if (this.speed > 0.005) { p.x += Math.sin(this.yaw) * this.speed * dt; p.z += Math.cos(this.yaw) * this.speed * dt; }
-    collideWithObstacles(p, 1.0);
+    if (!this.navBox) collideWithObstacles(p, 1.0);
     clampToWorld(p);
     p.y = standY(p.x, p.z);
     this.root.rotation.y = this.yaw;
+    // standing still and squared up (parked or holding): the hull joins the nav graph
+    this.setNavBlock(!this.route.length && this.speed <= 0.005 && Math.abs(wrapPi(this.yaw - TANK_FACE)) < 1e-3);
     // the hull bobs on its tracks while it moves, and kicks up dust at the rear
     const mv = clamp(this.speed / C.speed, 0, 1);
     this.body.position.y = 0.015 * Math.sin(simTime * 17) * mv;
@@ -4295,6 +4334,7 @@ class Vehicle {
   }
   wreck() {
     this.alive = false; this.hp = 0; this.speed = 0; this.route.length = 0; this.target = null;
+    this.setNavBlock(true);   // the wreck is an obstacle where it stands
     this.respawnT = CFG.tank.respawn; this.smokeT = 0; this.flash = 0;
     for (const m of this.mats) {
       m.color.copy(m.userData.baseColor).multiplyScalar(0.3);
@@ -4324,6 +4364,7 @@ class Vehicle {
     this.speed = 0; this.goal = null; this.route = []; this.turretYaw = 0; this.kick = 9; this.cd = 0;
     this.body.position.y = 0; this.body.rotation.set(0, 0, 0);
     if (this.head) { setPivotYaw(this.head, 0); this.head.position.copy(this.headBase); }
+    this.setNavBlock(false);
     this.place(TANK_LANE[0].x, TANK_LANE[0].z, TANK_FACE);
     this.chest(_v2); _v2.y += 1.2;
     floatText('Tank repaired', _v2, 'good', 1.8);
