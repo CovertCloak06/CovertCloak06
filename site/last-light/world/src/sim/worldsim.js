@@ -15,20 +15,23 @@ export const SIM_TUNING = Object.freeze({
   stockCap: 999,              // units per resource in a settlement's stock
   startStockMin: 20,          // a new world starts with this many minutes of production in stock
   maxCapacity: 1.4,           // swarm nests grow up to this capacity
-  recoverPerMin: 0.02,        // strength regained toward capacity
-  nestRecoverPerMin: 0.03,    // the swarm regrows faster
-  besiegedRecoverFactor: 0.5, // recovery while besieged
-  growthPerMin: 0.004,        // nest capacity growth while healthy (0.6 -> 1.4 in about 3.3 hours)
+  recoverPerMin: 0.02,        // strength regained toward capacity ...
+  nestRecoverPerMin: 0.03,    // (the swarm regrows faster) ...
+  reinforceBoost: 2,          // ... times (1 + this * missing share): a gutted settlement gets reinforced
+  growthPerMin: 0.003,        // nest capacity growth while healthy (0.6 -> 1.4 in about 4.5 hours)
   growthHealthy: 0.8,         // a nest grows only above this share of its capacity
-  skirmishPerMin: 0.5,        // chance for a hostile pair whose radii overlap fully (overlap >= smaller radius)
+  burnCapacity: 0.03,         // capacity a nest loses when its attackers win (never below its data capacity)
+  skirmishPerMin: 0.6,        // chance for a hostile pair whose radii overlap fully (overlap >= smaller radius)
   maxSkirmishPerMin: 1,       // cap for the whole map (at most one skirmish per step)
   lossMin: 0.05, lossMax: 0.12, winGain: 0.02,
-  defenceBonus: 1.15,         // walls: the defender's strength counts this much more
+  defenceBonus: 1.3,          // walls: the defender's strength counts this much more
+  winFloor: 0.25,             // added to both strengths in the win chance, so a weak side still has a chance
   plunder: 0.15,              // share of each stock a winning attacker carries off
   relationHit: 2,             // the two factions' relation worsens this much per skirmish
   driftPerMin: 0.5,           // relations drift back toward their base this many points a minute
   raidedSec: 180,             // 'raided' this long after a lost fight
-  besiegedSec: 300,           // two losses this close together (the last this recent) is 'besieged'
+  besiegedGapSec: 120,        // two losses this close together ...
+  besiegedSec: 300,           // ... the last this recent, is 'besieged' (and nests do not grow this soon after a loss)
   thrivingSec: 900,           // 'thriving' after this long without a fight, near full strength
   besiegedBelow: 0.5,         // 'besieged' below this share of capacity
   woundedBelow: 0.7,          // below this share a settlement is wounded ...
@@ -83,6 +86,7 @@ function buildSettlements(region) {
       status: 'stable', grows: st.grows === true,
       trades: Array.isArray(st.trades) ? st.trades : [],
       baseCapacity: cap,       // capacity from the data (nests grow from here)
+      peak: cap,               // highest capacity reached (growth is announced past a new tenth only)
       lastLoss: null,          // game time of the last lost fight
       prevLoss: null,          // ... and of the one before it
       lastFight: null,         // game time of the last fight, won or lost
@@ -95,7 +99,7 @@ function buildSettlements(region) {
 function statusOf(s, t) {
   const T = SIM_TUNING;
   if (s.strength < T.besiegedBelow * s.capacity) return 'besieged';
-  if (s.lastLoss !== null && s.prevLoss !== null && s.lastLoss - s.prevLoss < T.besiegedSec && t - s.lastLoss < T.besiegedSec) return 'besieged';
+  if (s.lastLoss !== null && s.prevLoss !== null && s.lastLoss - s.prevLoss < T.besiegedGapSec && t - s.lastLoss < T.besiegedSec) return 'besieged';
   if (s.lastLoss !== null && t - s.lastLoss < T.raidedSec) return 'raided';
   if (t - (s.lastFight ?? 0) >= T.thrivingSec && s.strength >= T.thrivingAt * s.capacity) return 'thriving';
   return 'stable';
@@ -113,13 +117,16 @@ const validEvent = (e) => isObj(e) && Number.isFinite(e.t) && KINDS.includes(e.k
  * - Each step at most one skirmish happens map-wide: one seeded draw decides whether, weighted by
  *   each hostile pair's chance (`skirmishPerMin * overlap / smaller radius`, capped at 1 per pair),
  *   with the total capped by `maxSkirmishPerMin`. The attacker is drawn by strength and the
- *   faction style's aggression; it wins with `a / (a + d * defenceBonus)`. A winning attacker also
+ *   faction style's aggression; it wins with `(a + f) / (a + f + (d + f) * defenceBonus)`, f =
+ *   `winFloor`, so the weak side keeps a chance and nobody spirals to 0. A winning attacker also
  *   carries off `plunder` of the defender's stock. Each skirmish worsens the two factions'
  *   relation by `relationHit` (locked factions excepted), which then drifts back toward the base.
- * - Statuses: 'besieged' (below half capacity, or two losses within 5 minutes), 'raided' (lost a
- *   fight in the last 3 minutes), 'thriving' (15 minutes without a fight near full strength),
- *   else 'stable'. 'recovered' fires when a settlement that fell below 70 % climbs back to 95 %;
- *   'growth' fires each time a nest's capacity passes a tenth (0.7, 0.8, ...).
+ * - Statuses: 'besieged' (below half capacity, or two losses 2 minutes apart, the last within the
+ *   last 5 minutes), 'raided' (lost a fight in the last 3 minutes), 'thriving' (15 minutes without
+ *   a fight near full strength), else 'stable'. 'recovered' fires when a settlement that fell below 70 % climbs back to 95 %;
+ *   'growth' fires when a nest's capacity first passes a tenth (0.7, 0.8, ...). A nest whose
+ *   attackers win loses `burnCapacity` (never below its data capacity), so the swarm ebbs and
+ *   flows instead of only ever growing; a weakened settlement recovers faster (`reinforceBoost`).
  * - Event `factions` is `[attacker, defender]` for fights and `[owner, null]` otherwise; the
  *   event's place (landmarkId, x, z) is the defender's.
  * - `tick` and `step` return a frozen empty array when nothing happened (no allocation per
@@ -238,7 +245,7 @@ export class WorldSim {
     const settlements = {};
     for (const s of this.settlements) {
       settlements[s.id] = {
-        strength: s.strength, capacity: s.capacity, stock: { ...s.stock }, status: s.status,
+        strength: s.strength, capacity: s.capacity, peak: s.peak, stock: { ...s.stock }, status: s.status,
         lastLoss: s.lastLoss, prevLoss: s.prevLoss, lastFight: s.lastFight, wounded: s.wounded,
       };
     }
@@ -262,6 +269,7 @@ export class WorldSim {
       const v = list[s.id];
       if (!isObj(v)) continue;
       s.capacity = s.grows ? clamp(num(v.capacity, s.capacity), s.baseCapacity, T.maxCapacity) : s.baseCapacity;
+      s.peak = s.grows ? clamp(num(v.peak, s.capacity), s.capacity, T.maxCapacity) : s.capacity;
       s.strength = clamp(num(v.strength, s.capacity), 0, s.capacity);
       if (isObj(v.stock)) {
         const stock = {};
@@ -342,7 +350,7 @@ export class WorldSim {
     const aAttacks = rng.next() * (ga + gb) < ga;
     const atk = aAttacks ? A : B, def = aAttacks ? B : A;
     const fAtk = aAttacks ? fa : fb, fDef = aAttacks ? fb : fa;
-    const sa = atk.strength + 0.01, sd = (def.strength + 0.01) * T.defenceBonus;
+    const sa = atk.strength + T.winFloor, sd = (def.strength + T.winFloor) * T.defenceBonus;
     const won = rng.next() < sa / (sa + sd);
     const loss = rng.range(T.lossMin, T.lossMax);
     const loser = won ? def : atk, winner = won ? atk : def;
@@ -351,6 +359,10 @@ export class WorldSim {
     loser.prevLoss = loser.lastLoss;
     loser.lastLoss = t;
     atk.lastFight = def.lastFight = t;
+    if (won && def.grows) {
+      def.capacity = Math.max(def.baseCapacity, def.capacity - T.burnCapacity);
+      if (def.strength > def.capacity) def.strength = def.capacity;
+    }
     if (won) {
       for (const k in def.stock) {
         const take = Math.floor(def.stock[k] * T.plunder);
@@ -372,15 +384,19 @@ export class WorldSim {
     const T = SIM_TUNING;
     const nest = this._nests.has(s.id);
     if (s.lastFight !== t && s.strength < s.capacity) {
-      const rate = (nest ? T.nestRecoverPerMin : T.recoverPerMin) * (s.status === 'besieged' ? T.besiegedRecoverFactor : 1);
+      const missing = s.capacity > 0 ? 1 - s.strength / s.capacity : 0;
+      const rate = (nest ? T.nestRecoverPerMin : T.recoverPerMin) * (1 + T.reinforceBoost * missing);
       s.strength = Math.min(s.capacity, s.strength + rate * m);
     }
     if (s.grows && s.capacity < T.maxCapacity && s.strength >= T.growthHealthy * s.capacity
       && (s.lastLoss === null || t - s.lastLoss >= T.besiegedSec)) {
-      const before = Math.floor(s.capacity * 10 + 1e-9);
       s.capacity = Math.min(T.maxCapacity, s.capacity + T.growthPerMin * m);
-      if (Math.floor(s.capacity * 10 + 1e-9) > before) {
-        this._event('growth', s, t, nest ? `The swarm at ${s.name} is growing` : `${s.name} is growing`, this.effectiveOwner(s), null);
+      if (s.capacity > s.peak) {
+        const before = Math.floor(s.peak * 10 + 1e-9);
+        s.peak = s.capacity;
+        if (Math.floor(s.peak * 10 + 1e-9) > before) {
+          this._event('growth', s, t, nest ? `The swarm at ${s.name} is growing` : `${s.name} is growing`, this.effectiveOwner(s), null);
+        }
       }
     }
     if (s.strength < T.woundedBelow * s.capacity) s.wounded = true;

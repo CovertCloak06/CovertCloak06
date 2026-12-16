@@ -154,20 +154,20 @@ export class TerritorySystem {
 
   /**
    * Who holds (x, z): `{ owner, strength, contested, rival, rivalStrength, zone }` (see the class
-   * notes). owner = the strongest faction with influence >= OWNER_MIN, else null.
+   * notes). owner = the strongest faction with influence >= OWNER_MIN, else null. Pass `out` to
+   * fill an existing object instead of allocating one.
    */
-  controlAt(x, z) {
+  controlAt(x, z, out = {}) {
     this._sync();
     this._eval(x, z);
     const ids = this._ids;
-    return {
-      owner: this._owner < 0 ? null : ids[this._owner],
-      strength: this._strength,
-      contested: this._contested,
-      rival: this._rival < 0 ? null : ids[this._rival],
-      rivalStrength: this._rivalStrength,
-      zone: this._zone < 0 ? null : this._zones[this._zone].info,
-    };
+    out.owner = this._owner < 0 ? null : ids[this._owner];
+    out.strength = this._strength;
+    out.contested = this._contested;
+    out.rival = this._rival < 0 ? null : ids[this._rival];
+    out.rivalStrength = this._rivalStrength;
+    out.zone = this._zone < 0 ? null : this._zones[this._zone].info;
+    return out;
   }
 
   /**

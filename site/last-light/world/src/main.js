@@ -226,11 +226,11 @@ async function boot() {
       if (Number.isFinite(s.player.x) && Number.isFinite(s.player.z)) spawn = { x: s.player.x, z: s.player.z, yaw: s.player.yaw || 0 };
       const away = s.savedAt ? (Date.now() - s.savedAt) / 1000 : 0;
       if (away > 30) {
-        let reports = 0;
-        const off = bus.on('sim', () => { reports++; });
-        worldsim.catchUp(away);
-        off();
-        bootNotes.push({ text: `While you were away (${fmtDuration(Math.min(away, SIM.catchUpMax))}): ${reports || 'no'} reports from the Frontier`, tone: 'info' });
+        // catchUp returns its events rather than announcing each one (hours of them would flood the HUD).
+        const events = worldsim.catchUp(away) || [];
+        const fights = events.filter((e) => e.kind === 'skirmish').length;
+        const what = events.length ? `${events.length} reports${fights ? `, ${fights} skirmishes` : ''}` : 'a quiet Frontier';
+        bootNotes.push({ text: `While you were away (${fmtDuration(Math.min(away, SIM.catchUpMax))}): ${what}`, tone: 'info' });
       }
       log(`save ${loaded.status}: game time ${Math.round(worldsim.time)} s`);
     } catch (err) {
@@ -243,10 +243,11 @@ async function boot() {
     }
   } else if (loaded.status === 'corrupt') {
     bootNotes.push({ text: 'Your save could not be read, so a new game started. A copy of it was kept.', tone: 'bad' });
-  } else if (loaded.status !== 'new') {
-    // A save from a newer build: never overwrite it.
+  } else if (loaded.status === 'newer') {
+    // A save from a newer build: play on, but never overwrite it.
     saveBlocked = true;
-    bootNotes.push({ text: loaded.error || 'This save is from a newer version; progress here will not be saved.', tone: 'warn' });
+    bootNotes.push({ text: 'Your save is from a newer version of Last Light, so this session will not save over it.', tone: 'warn' });
+    console.warn('[LLW]', loaded.error || 'save from a newer version');
   }
   worldsim.refreshSources();
   bootText('Unpacking the colony kit…', 0.45);

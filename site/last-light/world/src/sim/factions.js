@@ -37,7 +37,7 @@ export function tierOf(rep) {
 
 const HEX = /^#[0-9a-f]{6}$/i;
 // control, format, private-use, surrogate and unassigned code points, and line separators
-const UNPRINTABLE = /[\p{Cc}\p{Cf}\p{Co}\p{Cs}\p{Cn}  ]/u;
+const UNPRINTABLE = /[\p{Cc}\p{Cf}\p{Co}\p{Cs}\p{Cn}\u2028\u2029]/u;
 const NAME_MAX = 32;
 const SHORT_MAX = 16;
 
@@ -65,7 +65,7 @@ function shortName(name) {
     if ([...next].length > SHORT_MAX) break;
     out = next;
   }
-  return out || `${chars.slice(0, SHORT_MAX - 1).join('')}…`;
+  return out || `${chars.slice(0, SHORT_MAX - 1).join('')}\u2026`;
 }
 
 // '#rrggbb' moved toward white by t (the glow colour of a custom banner colour)

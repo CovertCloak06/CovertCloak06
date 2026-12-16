@@ -17,42 +17,60 @@ const I_CRY = BIOME_IDS.indexOf('crystal_fields');
 const I_MARSH = BIOME_IDS.indexOf('blight_marsh');
 
 /**
- * Shape and colour parameters of the terrain generator (metres, degrees where named). Exported for
- * tooling and documentation; terrain built from the same seed and region is identical while these hold.
+ * Shape and colour parameters of the terrain generator (metres; degrees where named). Exported for
+ * tooling and documentation: the same seed, region and parameters always give the same terrain.
  */
 export const TERRAIN_PARAMS = Object.freeze({
-  // biome weights: zones pull toward their biome with strength * (1 - smoothstep(core * r, r, d)),
+  // biome weights: each zone pulls toward its biome with strength * (1 - smoothstep(zoneCore * r, r, d)),
   // d measured after a domain warp so borders wander
   warpAmp: 40, warpFreq: 1 / 170, zoneCore: 0.55,
-  pocket: 0.75, pocketFreq: 1 / 95,           // ash pockets carved into the outer part of zones
+  pocket: 0.6, pocketFreq: 1 / 95, pocketBand: [0.45, 0.9], // ash pockets in the outer part of zones (share of r)
   patchMax: 0.8, patchFreq: 1 / 105, patchX: [-70, -190], // rust patches in the open ash west of the colony
   colonyAsh: [70, 110],                       // pure default biome around the colony, fading out by 110 m
   defaultFloor: 0.05,                         // default-biome share kept outside strong zone cores
   minWeight: 0.01,                            // weights below this fall continuously to zero
   // heights per biome
   ash: { base: 1.5, amp: 2.5, freq: 1 / 180, detail: 0.4, detailFreq: 1 / 22 },
-  dunes: { base: 2, amp: 5, ampVar: 1, spacing: 40, dirDeg: 15, crest: 0.68, bend: 1.3, bendFreq: 1 / 250, ampFreq: 1 / 210, fbm: 1.5, fbmFreq: 1 / 120 },
-  obsidian: { base: 4, amp: 40, freq: 1 / 230, maskMin: 0.4, maskFreq: 1 / 320 },
+  // two crest systems (spacing, direction) blended by noise so crests merge, fork and break
+  dunes: { base: 2, amp: 6, spacing: [40, 32], dirDeg: [15, -22], crest: 0.68, bend: 1.3, bendFreq: 1 / 250, mixFreq: 1 / 190, breakFreq: 1 / 85, breakMin: 0.3, fbm: 1.5, fbmFreq: 1 / 120 },
+  // ridged multifractal, domain-warped and stretched east-west so ridges run as long walls; squared
+  // to sharpen crests, masked so some ridges stay low (passes), with a trace of terracing (more turns
+  // crests into regular teeth)
+  obsidian: { base: 4, amp: 46, freqX: 1 / 260, freqZ: 1 / 150, octaves: 4, warp: 45, warpFreq: 1 / 260, maskMin: 0.35, maskFreq: 1 / 320, step: 7, terrace: 0.12 },
   crystal: { base: 3, amp: 6, freq: 1 / 150, step: 1.7, terrace: 0.55 },
-  marsh: { base: -0.45, amp: 2.2, freq: 1 / 70 },
+  marsh: { base: -0.4, amp: 2.2, freq: 1 / 70 },
   swell: { amp: 4, freq: 1 / 600, pinRadius: 450 },
-  dryMargin: 0.35, dryBlend: 1.2,             // ground outside the marsh stays this far above the liquid
-  // passes: corridors between landmarks no road links, where ridges and dunes are lowered
+  foothills: { height: 6, from: 0.6, to: 1.7 },  // ground rises toward obsidian zones (multiples of zone r)
+  dryMargin: 0.5, dryBlend: 1.2,              // ground outside the marsh stays this far above the liquid
+  padDry: 0.5,                                // a pad without h sits at least this far above the liquid
+  // passes: corridors to landmarks no road reaches, where ridges and dunes are lowered
   pass: { core: 10, falloff: 32, obsidian: 0.82, dunes: 0.6, linkDist: 25 },
   // stamps
   crater: { floor: 0.3, in0: 0.78, in1: 1.12, rim0: 0.72, rimPeak: 1.04, rimVar: 0.3, rimFreq: 1 / 25, ring: 12 },
-  trench: { floor: 0.35, wall: 1.15, lip: 0.28, lip0: 0.8, lipPeak: 1.25, fade: 0.45 },
+  // plateaus: caprock cliff below a wobbling rim, then a concave talus (1 - smoothstep(u^power))
+  plateau: { power: 0.6, wobble: 0.07, wobbleFreq: 1 / 28 },
+  trench: { floor: 0.35, wall: 1.15, lip: 0.28, lip0: 0.8, lipPeak: 1.25, fade: 0.45, gradeDeg: 20 },
   // roads
   road: { spacing: 1, taps: [0, -8, 8, -16, 16], gradeDeg: 14, sink: 0.15, causeway: 0.3, padHold: 6, edgeIn: 0.6, edgeOut: 0.9, clear: 1.5, color: '#2e2a26', tint: 0.85 },
   padClear: 0.3,                              // share of a pad's falloff kept clear of scatter beyond its radius
   // edge wall
-  edge: { wobble: 6, wobbleFreq: 1 / 70, foot: 4, power: 5, cragFreq: 1 / 45, crag: 0.32 },
+  edge: { wobble: 6, wobbleFreq: 1 / 70, foot: 4, power: 6, gully: 3, gullyFreq: 1 / 23, heightVar: 0.1, heightFreq: 1 / 160, crag: 10, cragFreq: 1 / 45 },
   // colour
   color: {
-    slopeDeg: [28, 46], mottle: 0.08, mottleFreq: [1 / 26, 1 / 7], accentFreq: 1 / 38, wetBand: 0.4, wetDark: 0.45,
-    // per biome in BIOME_IDS order: height range for low -> high, accent amount and noise thresholds
-    heightRange: [[-0.5, 5], [0.5, 8], [4, 36], [-1, 10], [-1.8, 1.5]],
-    accent: [[0.35, 0.35, 0.75], [0.3, 0.3, 0.7], [0.5, 0.4, 0.8], [0.45, 0.55, 0.85], [0.5, 0.25, 0.7]],
+    slopeDeg: [28, 46], mottle: 0.08, mottleFreq: [1 / 110, 1 / 28], accentFreq: 1 / 64, wetBand: 0.4, wetDark: 0.45,
+    // per biome in BIOME_IDS order: height range mapped low -> high
+    heightRange: [[-0.5, 6], [0.5, 9], [6, 40], [-1, 11], [-1.8, 1.5]],
+    // accents follow the ground: noise patches on ash and dunes, a glassy sheen on steep obsidian, strata
+    // on crystal terrace risers, a sickly fringe just above the marsh pools
+    accent: {
+      ash: { amount: 0.3, noise: [0.3, 0.8] },
+      dunes: { amount: 0.3, noise: [0.25, 0.75] },
+      obsidian: { amount: 0.5, slopeDeg: [22, 50] },
+      crystal: { amount: 0.35, riser: [0.3, 0.45, 0.55, 0.7], slopeDeg: [6, 20], noise: [0.05, 0.55], veinFreq: 1 / 18 },
+      marsh: { amount: 0.5, above: [0.15, 0.9] },
+    },
+    // scorch: impact craters (rim > 0) and trenches darken toward their floor
+    scorch: { amount: 0.4, crater: [0.5, 0.95], trench: [0.6, 1.3] },
   },
 });
 
@@ -72,25 +90,59 @@ function smax(a, b, k) {
   return h > 0 ? m + (h * h) / (4 * k) : m;
 }
 
+// Grade-limits a profile sampled every `step` m: midway between the largest profile below it and the
+// smallest above it whose slope stays within `grade` (rise per metre). Both are grade-limited, so is
+// their mean, and it equals the input wherever the input already is.
+function gradeLimit(prof, step, grade) {
+  const n = prof.length, g = grade * step;
+  const lo = Float64Array.from(prof), hi = Float64Array.from(prof);
+  for (let k = 1; k < n; k++) { lo[k] = Math.min(lo[k], lo[k - 1] + g); hi[k] = Math.max(hi[k], hi[k - 1] - g); }
+  for (let k = n - 2; k >= 0; k--) { lo[k] = Math.min(lo[k], lo[k + 1] + g); hi[k] = Math.max(hi[k], hi[k + 1] - g); }
+  for (let k = 0; k < n; k++) prof[k] = 0.5 * (lo[k] + hi[k]);
+  return prof;
+}
+
+// Clamps a grade-limited profile into the band that still meets every pinned sample within `grade`, then
+// sets the pinned samples exactly. The band edges are grade-limited, so the result stays within the grade
+// wherever the pins are mutually reachable.
+function pinProfile(prof, pinned, target, step, grade) {
+  const n = prof.length, g = grade * step;
+  const lo = new Float64Array(n).fill(-Infinity), hi = new Float64Array(n).fill(Infinity);
+  for (let k = 0; k < n; k++) if (pinned[k] === 1) { lo[k] = target[k]; hi[k] = target[k]; }
+  for (let k = 1; k < n; k++) { lo[k] = Math.max(lo[k], lo[k - 1] - g); hi[k] = Math.min(hi[k], hi[k - 1] + g); }
+  for (let k = n - 2; k >= 0; k--) { lo[k] = Math.max(lo[k], lo[k + 1] - g); hi[k] = Math.min(hi[k], hi[k + 1] + g); }
+  for (let k = 0; k < n; k++) {
+    let v = prof[k];
+    if (v < lo[k]) v = lo[k];
+    if (v > hi[k]) v = hi[k];
+    prof[k] = pinned[k] === 1 ? target[k] : v;
+  }
+  return prof;
+}
+
 /**
  * Builds the terrain of a prepared region (a raw region JSON is prepared first).
- * Design choices beyond the contract:
- * - Base height = biome heights blended by weight + a continental swell (pinned to zero at the colony,
- *   damped in the marsh); ground outside the marsh is kept `dryMargin` above the liquid with a smooth max,
- *   applied after the explicit stamps and before the pads (so craters bottom out above the sludge and a
- *   pad with an explicit low `h`, such as a flooded hollow, still goes under).
- * - Passes: every landmark that no road reaches is linked (nearest first) to the road network or an already
- *   linked landmark by a corridor in which obsidian ridges and dunes are lowered, so all landmarks have a
- *   walkable route. `terrain.passes` lists them.
- * - Craters replace the ground inside the rim with a bowl measured from the mean ground level on the rim
- *   circle (so a basin among ridges has a floor), plus a raised, slightly irregular rim.
- * - Trenches have raised lips and fade in over the first 45 % of their length.
- * - Roads follow a precomputed centreline profile (the 5-tap average along the road, grade-limited to
- *   `gradeDeg`, kept above the liquid, sunk 0.15 m outside pads); inside a pad's radius the pad wins.
- * - The edge wall starts up to `edge.wobble` m early (noise), has a rounded 4 m foot and rises as
- *   1 - (1 - t)^5, so it is a cliff right away; crags vary it by about +-15 %.
+ * Choices beyond the contract (parameters in TERRAIN_PARAMS):
+ * - Base height = biome heights blended by weight, plus a continental swell (pinned to zero at the colony,
+ *   damped in the marsh) and foothills rising up to 6 m toward obsidian zones. Ground outside the marsh is
+ *   kept `dryMargin` above the liquid with a smooth max, applied after the explicit stamps and before the
+ *   pads; a pad without `h` also sits at least `padDry` above the liquid (an explicit `h`, such as the
+ *   flooded Spawning Hollow's, is honoured).
+ * - Passes: each landmark that no road reaches is linked (nearest first) to the road network or to an
+ *   already linked landmark by a corridor where obsidian ridges and dunes are lowered, so every landmark
+ *   has a walkable route (`terrain.passes`).
+ * - Craters replace the ground inside the rim with a bowl measured down from the mean ground level on the
+ *   rim circle (a basin among ridges gets a floor), plus a raised, slightly irregular rim.
+ * - Trenches cut a channel `depth` below the smoothed centreline (5-tap average, grade-limited to 20
+ *   degrees), with raised lips, fading in over the first 45 % of their length, so they read even through
+ *   ridges.
+ * - Roads follow the same kind of centreline profile, grade-limited to 14 degrees, kept above the liquid
+ *   (causeways), pinned to pad heights inside pads and to the ground at both ends (still within the
+ *   grade), sunk 0.15 m outside pads; inside a pad's radius the pad wins.
+ * - The edge wall starts up to 6 m early (noise), has a rounded 4 m foot and rises as 1 - (1 - t)^5, a
+ *   cliff from the start; crags vary it by about +-15 %.
  * @param {{ seed?: number, region: object }} opts seed defaults to region.seed
- * @returns {object} Terrain (see ARCHITECTURE.md, world/terrain.js)
+ * @returns {object} Terrain (see ARCHITECTURE.md, world/terrain.js) plus `passes`
  */
 export function createTerrain({ seed, region } = {}) {
   if (!region) throw new Error('[LLW] createTerrain needs a region');
@@ -99,9 +151,10 @@ export function createTerrain({ seed, region } = {}) {
   const SEED = (seed ?? region.seed) >>> 0;
   const noise = (k) => makeNoise2D(hash32(SEED, k, 0x7e77a1));
   const nWarpX = noise(1), nWarpZ = noise(2), nPocket = noise(3), nPatch = noise(4), nSwell = noise(5);
-  const nAsh = noise(6), nAshD = noise(7), nDuneBend = noise(8), nDuneAmp = noise(9), nDuneF = noise(10);
+  const nAsh = noise(6), nAshD = noise(7), nDuneBend = noise(8), nDuneBreak = noise(9), nDuneF = noise(10);
   const nRidge = noise(11), nRidgeMask = noise(12), nCrys = noise(13), nMarsh = noise(14), nRim = noise(15);
-  const nEdge = noise(16), nCrag = noise(17), nMottle = noise(18), nAccent = noise(19);
+  const nEdge = noise(16), nCrag = noise(17), nMottle = noise(18), nAccent = noise(19), nDuneMix = noise(20);
+  const nObsWarpX = noise(21), nObsWarpZ = noise(22);
 
   const index = region.index;
   const shapes = index.shapes;
@@ -115,16 +168,21 @@ export function createTerrain({ seed, region } = {}) {
   // ---- zones
   const zones = region.biomeZones;
   const NZ = zones.length;
+  const FH = P.foothills;
   const zx = new Float64Array(NZ), zz = new Float64Array(NZ), zr = new Float64Array(NZ), zr2 = new Float64Array(NZ);
-  const zs = new Float64Array(NZ), zb = new Int32Array(NZ);
+  const zReach2 = new Float64Array(NZ), zs = new Float64Array(NZ), zb = new Int32Array(NZ);
   zones.forEach((zn, i) => {
-    zx[i] = zn.x; zz[i] = zn.z; zr[i] = zn.r; zr2[i] = zn.r * zn.r; zs[i] = zn.strength; zb[i] = BIOME_IDS.indexOf(zn.biome);
+    zx[i] = zn.x; zz[i] = zn.z; zr[i] = zn.r; zr2[i] = zn.r * zn.r; zs[i] = zn.strength;
+    zb[i] = BIOME_IDS.indexOf(zn.biome);
+    const reach = zb[i] === I_OBS ? zn.r * FH.to : zn.r;
+    zReach2[i] = reach * reach;
   });
   const W = new Float64Array(NB);     // weights of the last computeWeights call
   const PR = new Float64Array(NB);    // per-biome product of (1 - influence)
+  let hill = 0;                       // foothill share of the last computeWeights call
 
   const WARP_A = P.warpAmp, WARP_F = P.warpFreq, CORE = P.zoneCore;
-  const POCKET = P.pocket, POCKET_F = P.pocketFreq;
+  const POCKET = P.pocket, POCKET_F = P.pocketFreq, POCKET_B0 = P.pocketBand[0], POCKET_B1 = P.pocketBand[1];
   const PATCH_MAX = I_DUNES >= 0 && I_DUNES !== DEF ? P.patchMax : 0, PATCH_F = P.patchFreq;
   const PATCH_X0 = colX + P.patchX[0], PATCH_X1 = colX + P.patchX[1];
   const COL_R0 = P.colonyAsh[0], COL_R1 = P.colonyAsh[1];
@@ -134,20 +192,24 @@ export function createTerrain({ seed, region } = {}) {
     const wx = x + WARP_A * nWarpX(x * WARP_F, z * WARP_F);
     const wz = z + WARP_A * nWarpZ(x * WARP_F + 5.2, z * WARP_F - 1.3);
     for (let b = 0; b < NB; b++) PR[b] = 1;
+    let hillProd = 1;
     let pocketN = 2;   // computed on first need
     for (let i = 0; i < NZ; i++) {
       const dx = wx - zx[i], dz = wz - zz[i];
       const d2 = dx * dx + dz * dz;
-      if (d2 >= zr2[i]) continue;
+      if (d2 >= zReach2[i]) continue;
       const r = zr[i], d = Math.sqrt(d2);
+      if (zb[i] === I_OBS) hillProd *= 1 - zs[i] * (1 - smoothstep(FH.from * r, FH.to * r, d));
+      if (d2 >= zr2[i]) continue;
       let inf = zs[i] * (1 - smoothstep(CORE * r, r, d));
-      const outer = smoothstep(0.3 * r, 0.85 * r, d);
+      const outer = smoothstep(POCKET_B0 * r, POCKET_B1 * r, d);
       if (outer > 0) {
         if (pocketN === 2) pocketN = nPocket(x * POCKET_F, z * POCKET_F);
         inf *= 1 - POCKET * outer * smoothstep(0.1, 0.6, pocketN);
       }
       PR[zb[i]] *= 1 - inf;
     }
+    hill = 1 - hillProd;
     let Z = 0;
     for (let b = 0; b < NB; b++) {
       const r = b === DEF ? 0 : 1 - PR[b];
@@ -218,30 +280,45 @@ export function createTerrain({ seed, region } = {}) {
 
   // ---- biome heights
   const A = P.ash, DU = P.dunes, OB = P.obsidian, CR = P.crystal, MA = P.marsh, SW = P.swell;
-  const DUNE_CX = Math.cos(DU.dirDeg * DEG) / DU.spacing, DUNE_CZ = Math.sin(DU.dirDeg * DEG) / DU.spacing;
+  const D1X = Math.cos(DU.dirDeg[0] * DEG) / DU.spacing[0], D1Z = Math.sin(DU.dirDeg[0] * DEG) / DU.spacing[0];
+  const D2X = Math.cos(DU.dirDeg[1] * DEG) / DU.spacing[1], D2Z = Math.sin(DU.dirDeg[1] * DEG) / DU.spacing[1];
   const swell0 = nSwell(colX * SW.freq, colZ * SW.freq);
   const SW_PIN2 = SW.pinRadius * SW.pinRadius;
 
   function hAsh(x, z) {
     return A.base + A.amp * fbm(nAsh, x * A.freq, z * A.freq, 3) + A.detail * fbm(nAshD, x * A.detailFreq, z * A.detailFreq, 2);
   }
-  function hDunes(x, z, ampMul) {
-    // transverse dunes: crest lines bent by noise, a long windward rise and a short slip face
-    const u = x * DUNE_CX + z * DUNE_CZ + DU.bend * nDuneBend(x * DU.bendFreq, z * DU.bendFreq);
+  // one transverse dune: a long windward rise to the crest, then a short slip face (u in wavelengths)
+  function duneProfile(u) {
     const p = u - Math.floor(u);
-    let prof;
-    if (p < DU.crest) prof = smoothstep(0, DU.crest, p);
-    else { const q = (p - DU.crest) / (1 - DU.crest), r = 1 - q; prof = r * r * (1 + 0.6 * q); }
-    const amp = (DU.amp + DU.ampVar * nDuneAmp(x * DU.ampFreq, z * DU.ampFreq)) * ampMul;
-    return DU.base + amp * prof + DU.fbm * fbm(nDuneF, x * DU.fbmFreq, z * DU.fbmFreq, 2);
+    if (p < DU.crest) return smoothstep(0, DU.crest, p);
+    const q = (p - DU.crest) / (1 - DU.crest), r = 1 - q;
+    return r * r * (1 + 0.6 * q);
+  }
+  function hDunes(x, z, ampMul) {
+    const bend = DU.bend * nDuneBend(x * DU.bendFreq, z * DU.bendFreq);
+    const p1 = duneProfile(x * D1X + z * D1Z + bend);
+    const p2 = duneProfile(x * D2X + z * D2Z + 0.8 * bend);
+    const prof = p1 + (p2 - p1) * smoothstep(-0.35, 0.35, nDuneMix(x * DU.mixFreq, z * DU.mixFreq));
+    const brk = DU.breakMin + (1 - DU.breakMin) * smoothstep(-0.65, 0.45, nDuneBreak(x * DU.breakFreq, z * DU.breakFreq));
+    return DU.base + DU.amp * brk * ampMul * prof + DU.fbm * fbm(nDuneF, x * DU.fbmFreq, z * DU.fbmFreq, 2);
   }
   function hObsidian(x, z, ampMul) {
-    const r = ridged(nRidge, x * OB.freq, z * OB.freq, 5);
+    const wx = x + OB.warp * nObsWarpX(x * OB.warpFreq, z * OB.warpFreq);
+    const wz = z + OB.warp * nObsWarpZ(x * OB.warpFreq, z * OB.warpFreq);
+    const r = ridged(nRidge, wx * OB.freqX, wz * OB.freqZ, OB.octaves);
     const m = OB.maskMin + (1 - OB.maskMin) * smoothstep(-0.55, 0.45, nRidgeMask(x * OB.maskFreq, z * OB.maskFreq));
-    return OB.base + OB.amp * r * Math.sqrt(r) * m * ampMul;   // r^1.5 sharpens crests into walls
+    let h = OB.amp * r * r * m * ampMul;
+    const t = h / OB.step, fl = Math.floor(t);
+    h += ((fl + smoothstep(0.55, 0.85, t - fl)) * OB.step - h) * OB.terrace;
+    return OB.base + h;
+  }
+  // crystal height before terracing (colorAt finds the terrace risers from it)
+  function crystalRaw(x, z) {
+    return CR.base + CR.amp * fbm(nCrys, x * CR.freq, z * CR.freq, 3);
   }
   function hCrystal(x, z) {
-    const h = CR.base + CR.amp * fbm(nCrys, x * CR.freq, z * CR.freq, 3);
+    const h = crystalRaw(x, z);
     const t = h / CR.step, fl = Math.floor(t);
     const terr = (fl + smoothstep(0.2, 0.8, t - fl)) * CR.step;
     return h + (terr - h) * CR.terrace;
@@ -264,7 +341,8 @@ export function createTerrain({ seed, region } = {}) {
     let s = nSwell(x * SW.freq, z * SW.freq);
     const dx = x - colX, dz = z - colZ, d2 = dx * dx + dz * dz;
     if (d2 < SW_PIN2) s -= swell0 * (1 - smoothstep(0, SW.pinRadius, Math.sqrt(d2)));
-    h += SW.amp * s * (1 - 0.85 * W[I_MARSH]);
+    const wet = W[I_MARSH];
+    h += SW.amp * s * (1 - 0.85 * wet) + FH.height * hill * (1 - wet);
     return h;
   }
 
@@ -283,6 +361,8 @@ export function createTerrain({ seed, region } = {}) {
   const isPad = new Uint8Array(NS);
   const padHoldK = new Float64Array(NS);
   const polyPts = new Array(NS).fill(null);   // trench points, flat [x0, z0, x1, z1, ...]
+  const profile = new Array(NS).fill(null);   // trench channel floor along the centreline
+  const profStep = new Float64Array(NS);
   let maxSegs = 1;
   for (const s of shapes) {
     if (s.kind === 'pad') { isPad[s.order] = 1; padHoldK[s.order] = Math.min(P.road.padHold, s.r * 0.5); }
@@ -291,7 +371,7 @@ export function createTerrain({ seed, region } = {}) {
   for (const r of region.roads) maxSegs = Math.max(maxSegs, r.points.length);
   ensureSegScratch(maxSegs + 1);
 
-  const CRA = P.crater, TRE = P.trench;
+  const CRA = P.crater, TRE = P.trench, RP = P.road, PLA = P.plateau;
   let qD = 0, qS = 0;   // results of polyQuery
 
   // nearest distance to a polyline and the arc length there, blended across segments within ROAD_BLEND
@@ -317,12 +397,22 @@ export function createTerrain({ seed, region } = {}) {
     qD = dmin; qS = ss / ws;
   }
 
+  // linear interpolation of a profile sampled every `step` m at arc length s
+  function profAt(prof, step, s) {
+    const f = s / step;
+    let j = Math.floor(f);
+    if (j < 0) j = 0; else if (j > prof.length - 2) j = prof.length - 2;
+    let u = f - j;
+    u = u < 0 ? 0 : u > 1 ? 1 : u;
+    return prof[j] + (prof[j + 1] - prof[j]) * u;
+  }
+
   // ---- roads: centreline profiles (filled below, after the stamps are resolved)
   const roads = region.roads;
   const NR = roads.length;
   const roadProf = new Array(NR).fill(null);
   const roadStep = new Float64Array(NR);
-  const ROAD_COLOR = hexToLinear(P.road.color);
+  const ROAD_COLOR = hexToLinear(RP.color);
 
   function applyRoad(x, z, cell, i0, i1, h, padHold) {
     let n = 0, dmin = Infinity;
@@ -342,21 +432,15 @@ export function createTerrain({ seed, region } = {}) {
     const s0 = cell[i0];
     const hw = s0.halfWidth, outer = hw + s0.shoulder;
     if (dmin >= outer) return h;
+    const b = (1 - smoothstep(hw, outer, dmin)) * (1 - padHold);
+    if (b <= 0) return h;
     let ws = 0, ss = 0;
     for (let k = 0; k < n; k++) {
       const e = (SEG_D[k] - dmin) / ROAD_BLEND;
       if (e < 1) { const w = (1 - e) * (1 - e); ws += w; ss += w * SEG_S[k]; }
     }
-    const b = (1 - smoothstep(hw, outer, dmin)) * (1 - padHold);
-    if (b <= 0) return h;
-    const prof = roadProf[s0.roadIndex];
-    const f = (ss / ws) / roadStep[s0.roadIndex];
-    let j = Math.floor(f);
-    if (j < 0) j = 0; else if (j > prof.length - 2) j = prof.length - 2;
-    let u = f - j;
-    u = u < 0 ? 0 : u > 1 ? 1 : u;
-    const target = prof[j] + (prof[j + 1] - prof[j]) * u;
-    return h + (target - h) * b;
+    const ri = s0.roadIndex;
+    return h + (profAt(roadProf[ri], roadStep[ri], ss / ws) - h) * b;
   }
 
   // ---- edge wall
@@ -372,13 +456,16 @@ export function createTerrain({ seed, region } = {}) {
     if (dx < 0) dx = 0;
     if (dz < 0) dz = 0;
     const d = Math.sqrt(dx * dx + dz * dz);
-    const de = d < EP.foot ? (d * d) / (2 * EP.foot) : d - EP.foot / 2;   // rounded foot
+    let de = d < EP.foot ? (d * d) / (2 * EP.foot) : d - EP.foot / 2;   // rounded foot
+    // spurs and gullies: the face steps in and out along the wall (not at the foot line)
+    de += EP.gully * nEdge(x * EP.gullyFreq + 11.3, z * EP.gullyFreq - 4.1) * smoothstep(0, 10, de);
     let t = de / E.falloff;
     if (t > 1) t = 1;
     const q = 1 - t;
-    let qp = q; for (let k = 1; k < EP.power; k++) qp *= q;
-    const crag = ridged(nCrag, x * EP.cragFreq, z * EP.cragFreq, 3);
-    return E.height * (1 - qp) * (1 - EP.crag * 0.5 + EP.crag * crag);
+    let qp = q;
+    for (let k = 1; k < EP.power; k++) qp *= q;
+    const hv = 1 - EP.heightVar + EP.heightVar * nEdge(x * EP.heightFreq - 3.7, z * EP.heightFreq + 8.9);
+    return E.height * (1 - qp) * hv + EP.crag * ridged(nCrag, x * EP.cragFreq, z * EP.cragFreq, 3) * smoothstep(0, 0.3, t);
   }
 
   // ---- the height evaluator: shapes with order < upto (stamps, the dry floor, pads, roads), then the edge
@@ -405,15 +492,14 @@ export function createTerrain({ seed, region } = {}) {
       if (x < s.minX || x > s.maxX || z < s.minZ || z > s.maxZ) continue;
       const tid = s.tid;
       if (tid === TID.trench) {
+        if (profile[o] === null) continue;
         polyQuery(x, z, polyPts[o], s.cum, s.points.length);
-        const hw = s.width * 0.5, v = qD / hw;
+        const v = qD / (s.width * 0.5);
         if (v >= TRENCH_REACH) continue;
         const fade = smoothstep(0, TRE.fade * s.length, qS);
         if (fade <= 0) continue;
-        const ch = s.depth * (1 - smoothstep(TRE.floor, TRE.wall, v));
-        let lip = 0;
-        if (v > TRE.lip0) lip = TRE.lip * s.depth * (v < TRE.lipPeak ? smoothstep(TRE.lip0, TRE.lipPeak, v) : 1 - smoothstep(TRE.lipPeak, TRENCH_REACH, v));
-        h += (lip - ch) * fade;
+        if (v < TRE.wall) h += (profAt(profile[o], profStep[o], qS) - h) * (1 - smoothstep(TRE.floor, TRE.wall, v)) * fade;
+        if (v > TRE.lip0) h += TRE.lip * s.depth * fade * (v < TRE.lipPeak ? smoothstep(TRE.lip0, TRE.lipPeak, v) : 1 - smoothstep(TRE.lipPeak, TRENCH_REACH, v));
         continue;
       }
       const dx = x - s.x, dz = z - s.z, d2 = dx * dx + dz * dz;
@@ -427,7 +513,13 @@ export function createTerrain({ seed, region } = {}) {
           if (hold > padHold) padHold = hold;
         }
       } else if (tid === TID.plateau) {
-        h += s.height * (1 - smoothstep(s.r, R, d));
+        // the rim wobbles while the foot stays at the reach, so the bbox still bounds the shape
+        const rr = s.r * (1 + PLA.wobble * nRim(x * PLA.wobbleFreq + 3.3, z * PLA.wobbleFreq - 7.9));
+        if (d <= rr) h += s.height;
+        else {
+          const u = (d - rr) / (R - rr);
+          h += s.height * (1 - smoothstep(0, 1, Math.pow(u, PLA.power)));
+        }
       } else if (tid === TID.crater) {
         const u = d / s.r;
         if (u < CRA.in1) {
@@ -445,46 +537,36 @@ export function createTerrain({ seed, region } = {}) {
     return h;
   }
 
-  // ---- resolve flatten heights and crater rim levels in order, then the road profiles
-  for (let o = 0; o < roadStart; o++) {
-    const s = shapes[o];
-    if (s.tid === TID.flatten) {
-      flatH[o] = s.h !== null && s.h !== undefined ? s.h : evalHeight(s.x, s.z, o, false);
-    } else if (s.tid === TID.crater) {
-      let sum = 0;
-      for (let k = 0; k < CRA.ring; k++) {
-        const a = (k / CRA.ring) * Math.PI * 2;
-        sum += evalHeight(s.x + Math.cos(a) * s.r, s.z + Math.sin(a) * s.r, o, false);
-      }
-      rimLevel[o] = sum / CRA.ring;
-    }
-  }
-  const pads = region.pads;
-  const RP = P.road;
-  const grade = Math.tan(RP.gradeDeg * DEG);
-  roads.forEach((road, ri) => {
-    const L = road.length;
-    const n = Math.max(2, Math.ceil(L / RP.spacing) + 1);
-    const step = L / (n - 1);
-    const c = new Float64Array(n), pw = new Float64Array(n), prof = new Float64Array(n);
+  // Heights along a polyline every ~spacing m, evaluated with the shapes before `upto`.
+  function sampleCentreline(points, cum, length, upto, spacing, padW) {
+    const n = Math.max(2, Math.ceil(length / spacing) + 1);
+    const step = length / (n - 1);
+    const c = new Float64Array(n);
+    const pw = padW ? new Float64Array(n) : null;
     let seg = 0;
     for (let k = 0; k < n; k++) {
-      const sArc = Math.min(L, k * step);
-      while (seg < road.points.length - 2 && road.cum[seg + 1] < sArc) seg++;
-      const segLen = road.cum[seg + 1] - road.cum[seg];
-      const t = segLen > 0 ? (sArc - road.cum[seg]) / segLen : 0;
-      const [ax, az] = road.points[seg], [bx, bz] = road.points[seg + 1];
-      const px = ax + (bx - ax) * t, pz = az + (bz - az) * t;
-      c[k] = evalHeight(px, pz, roadStart, false);
-      let w = 0;
-      for (const p of pads) {
-        const d = Math.hypot(px - p.x, pz - p.z);
-        const pwk = 1 - smoothstep(p.r, p.r + p.falloff, d);
-        if (pwk > w) w = pwk;
+      const sArc = Math.min(length, k * step);
+      while (seg < points.length - 2 && cum[seg + 1] < sArc) seg++;
+      const segLen = cum[seg + 1] - cum[seg];
+      const t = segLen > 0 ? (sArc - cum[seg]) / segLen : 0;
+      const px = points[seg][0] + (points[seg + 1][0] - points[seg][0]) * t;
+      const pz = points[seg][1] + (points[seg + 1][1] - points[seg][1]) * t;
+      c[k] = evalHeight(px, pz, upto, false);
+      if (pw) {
+        let w = 0;
+        for (const p of region.pads) {
+          const pwk = 1 - smoothstep(p.r, p.r + p.falloff, Math.hypot(px - p.x, pz - p.z));
+          if (pwk > w) w = pwk;
+        }
+        pw[k] = w;
       }
-      pw[k] = w;
     }
-    // the surface follows the stamped height smoothed along the road
+    return { c, pw, step };
+  }
+
+  // the 5-tap average along the line (taps in metres)
+  function smoothAlong(c, step) {
+    const n = c.length, out = new Float64Array(n);
     for (let k = 0; k < n; k++) {
       let sum = 0;
       for (const off of RP.taps) {
@@ -492,20 +574,48 @@ export function createTerrain({ seed, region } = {}) {
         j = j < 0 ? 0 : j > n - 1 ? n - 1 : j;
         sum += c[j];
       }
-      prof[k] = sum / RP.taps.length;
+      out[k] = sum / RP.taps.length;
     }
-    // grade limit: midway between the largest grade-limited profile below and the smallest above
-    const g = grade * step;
-    const lo = Float64Array.from(prof), hi = Float64Array.from(prof);
-    for (let k = 1; k < n; k++) { lo[k] = Math.min(lo[k], lo[k - 1] + g); hi[k] = Math.max(hi[k], hi[k - 1] - g); }
-    for (let k = n - 2; k >= 0; k--) { lo[k] = Math.min(lo[k], lo[k + 1] + g); hi[k] = Math.max(hi[k], hi[k + 1] - g); }
-    for (let k = 0; k < n; k++) {
-      let v = 0.5 * (lo[k] + hi[k]);
-      if (liquidLevel !== null && v < liquidLevel + RP.causeway) v = liquidLevel + RP.causeway;
-      // pads win: the road meets a pad at the pad's own height, and sinks only outside pads
-      v += (c[k] - v) * pw[k];
-      prof[k] = v - RP.sink * (1 - pw[k]);
+    return out;
+  }
+
+  // ---- resolve flatten heights, crater rim levels and trench floors in order, then the road profiles
+  for (let o = 0; o < roadStart; o++) {
+    const s = shapes[o];
+    if (s.tid === TID.flatten) {
+      if (s.h !== null && s.h !== undefined) flatH[o] = s.h;
+      else {
+        const h0 = evalHeight(s.x, s.z, o, false);
+        flatH[o] = isPad[o] === 1 && liquidLevel !== null ? Math.max(h0, liquidLevel + P.padDry) : h0;
+      }
+    } else if (s.tid === TID.crater) {
+      let sum = 0;
+      for (let k = 0; k < CRA.ring; k++) {
+        const a = (k / CRA.ring) * Math.PI * 2;
+        sum += evalHeight(s.x + Math.cos(a) * s.r, s.z + Math.sin(a) * s.r, o, false);
+      }
+      rimLevel[o] = sum / CRA.ring;
+    } else if (s.tid === TID.trench) {
+      const { c, step } = sampleCentreline(s.points, s.cum, s.length, o, RP.spacing, false);
+      const prof = gradeLimit(smoothAlong(c, step), step, Math.tan(TRE.gradeDeg * DEG));
+      for (let k = 0; k < prof.length; k++) prof[k] -= s.depth;
+      profile[o] = prof;
+      profStep[o] = step;
     }
+  }
+  const roadGrade = Math.tan(RP.gradeDeg * DEG);
+  roads.forEach((road, ri) => {
+    const { c, pw, step } = sampleCentreline(road.points, road.cum, road.length, roadStart, RP.spacing, true);
+    const prof = gradeLimit(smoothAlong(c, step), step, roadGrade);
+    const n = prof.length;
+    if (liquidLevel !== null) for (let k = 0; k < n; k++) if (prof[k] < liquidLevel + RP.causeway) prof[k] = liquidLevel + RP.causeway;
+    // the road meets pads at their own height and its two ends at the ground, climbing to them within
+    // the grade (a road ending on a mesa ramps up instead of ending in a cut)
+    const pinned = new Uint8Array(n);
+    for (let k = 0; k < n; k++) if (pw[k] >= 0.999) pinned[k] = 1;
+    pinned[0] = 1; pinned[n - 1] = 1;
+    pinProfile(prof, pinned, c, step, roadGrade);
+    for (let k = 0; k < n; k++) prof[k] -= RP.sink * (1 - pw[k]);   // sunk only outside pads
     roadProf[ri] = prof;
     roadStep[ri] = step;
   });
@@ -551,18 +661,23 @@ export function createTerrain({ seed, region } = {}) {
     return Math.atan(Math.sqrt(dx * dx + dz * dz) / (2 * NE)) / DEG;
   }
 
+  // road share of a road segment shape at (x, z): 1 on the surface, fading out just past its edge
+  function roadSegAt(s, x, z) {
+    const abx = s.bx - s.ax, abz = s.bz - s.az;
+    const l2 = abx * abx + abz * abz;
+    let t = l2 > 0 ? ((x - s.ax) * abx + (z - s.az) * abz) / l2 : 0;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const ex = s.ax + abx * t - x, ez = s.az + abz * t - z;
+    return 1 - smoothstep(s.halfWidth - RP.edgeIn, s.halfWidth + RP.edgeOut, Math.sqrt(ex * ex + ez * ez));
+  }
+
   function roadAt(x, z) {
     const cell = index.cellAt(x, z);
     let best = 0;
     for (let i = 0; i < cell.length; i++) {
       const s = cell[i];
       if (s.tid !== TID.road || x < s.minX || x > s.maxX || z < s.minZ || z > s.maxZ) continue;
-      const abx = s.bx - s.ax, abz = s.bz - s.az;
-      const l2 = abx * abx + abz * abz;
-      let t = l2 > 0 ? ((x - s.ax) * abx + (z - s.az) * abz) / l2 : 0;
-      t = t < 0 ? 0 : t > 1 ? 1 : t;
-      const ex = s.ax + abx * t - x, ez = s.az + abz * t - z;
-      const v = 1 - smoothstep(s.halfWidth - RP.edgeIn, s.halfWidth + RP.edgeOut, Math.sqrt(ex * ex + ez * ez));
+      const v = roadSegAt(s, x, z);
       if (v > best) best = v;
     }
     return best;
@@ -595,12 +710,32 @@ export function createTerrain({ seed, region } = {}) {
   }
 
   // colour tables
-  const C = P.color;
+  const C = P.color, AC = C.accent, SC = C.scorch;
   const PAL = BIOMES.map((b) => Float64Array.from([...b.linear.low, ...b.linear.high, ...b.linear.slope, ...b.linear.accent]));
   const CH0 = Float64Array.from(C.heightRange.map((r) => r[0]));
   const CHI = Float64Array.from(C.heightRange.map((r) => 1 / (r[1] - r[0])));
-  const ACC = C.accent;
   const LIQ = region.liquid ? hexToLinear(region.liquid.color) : [0, 0, 0];
+  const LIQ_L = liquidLevel === null ? -Infinity : liquidLevel;
+
+  // accent share of biome i at a point (see TERRAIN_PARAMS.color.accent)
+  function accentAt(i, x, z, h, slopeDeg, acc) {
+    if (i === I_OBS) return AC.obsidian.amount * smoothstep(AC.obsidian.slopeDeg[0], AC.obsidian.slopeDeg[1], slopeDeg) * (0.6 + 0.4 * acc);
+    if (i === I_CRY) {
+      // veins where terrace risers and steeper faces cross accent patches, broken up by finer noise
+      const A4 = AC.crystal, R4 = A4.riser;
+      const patch = smoothstep(A4.noise[0], A4.noise[1], acc);
+      if (patch === 0) return 0;
+      const t = crystalRaw(x, z) / CR.step, f = t - Math.floor(t);
+      const riser = smoothstep(R4[0], R4[1], f) * (1 - smoothstep(R4[2], R4[3], f));
+      const face = smoothstep(A4.slopeDeg[0], A4.slopeDeg[1], slopeDeg);
+      const vein = smoothstep(-0.1, 0.4, nAccent(x * A4.veinFreq + 13.7, z * A4.veinFreq - 5.2));
+      return A4.amount * patch * vein * (riser > face ? riser : face);
+    }
+    if (i === I_MARSH) return AC.marsh.amount * (1 - smoothstep(LIQ_L + AC.marsh.above[0], LIQ_L + AC.marsh.above[1], h)) * (0.6 + 0.4 * acc);
+    if (i === I_DUNES) return AC.dunes.amount * smoothstep(AC.dunes.noise[0], AC.dunes.noise[1], acc);
+    if (i === I_ASH) return AC.ash.amount * smoothstep(AC.ash.noise[0], AC.ash.noise[1], acc);
+    return 0;
+  }
 
   function colorAt(x, z, h, slopeDeg, out) {
     const o = out || [0, 0, 0];
@@ -615,14 +750,44 @@ export function createTerrain({ seed, region } = {}) {
       let t = (h - CH0[i]) * CHI[i];
       t = t < 0 ? 0 : t > 1 ? 1 : t;
       let cr = pal[0] + (pal[3] - pal[0]) * t, cg = pal[1] + (pal[4] - pal[1]) * t, cb = pal[2] + (pal[5] - pal[2]) * t;
-      const a = ACC[i][0] * smoothstep(ACC[i][1], ACC[i][2], acc);
-      cr += (pal[9] - cr) * a; cg += (pal[10] - cg) * a; cb += (pal[11] - cb) * a;
       cr += (pal[6] - cr) * sk; cg += (pal[7] - cg) * sk; cb += (pal[8] - cb) * sk;
+      // after the slope darkening, so obsidian faces and crystal risers keep their accent
+      const a = accentAt(i, x, z, h, slopeDeg, acc);
+      if (a > 0) { cr += (pal[9] - cr) * a; cg += (pal[10] - cg) * a; cb += (pal[11] - cb) * a; }
       r += w * cr; g += w * cg; b += w * cb;
     }
     const m = 1 + C.mottle * (0.7 * nMottle(x * C.mottleFreq[0], z * C.mottleFreq[0]) + 0.3 * nMottle(x * C.mottleFreq[1] + 7.1, z * C.mottleFreq[1] - 3.3));
     r *= m; g *= m; b *= m;
-    const rd = roadAt(x, z);
+    // roads and scorch from the shapes near the point
+    let rd = 0, scar = 0;
+    const cell = index.cellAt(x, z);
+    for (let i = 0; i < cell.length; i++) {
+      const s = cell[i];
+      if (x < s.minX || x > s.maxX || z < s.minZ || z > s.maxZ) continue;
+      const tid = s.tid;
+      if (tid === TID.road) {
+        const v = roadSegAt(s, x, z);
+        if (v > rd) rd = v;
+      } else if (tid === TID.trench) {
+        polyQuery(x, z, polyPts[s.order], s.cum, s.points.length);
+        const v = qD / (s.width * 0.5);
+        if (v < SC.trench[1]) {
+          const f = (1 - smoothstep(SC.trench[0], SC.trench[1], v)) * smoothstep(0, TRE.fade * s.length, qS);
+          if (f > scar) scar = f;
+        }
+      } else if (tid === TID.crater && s.rim > 0) {
+        const dx = x - s.x, dz = z - s.z;
+        const u = Math.sqrt(dx * dx + dz * dz) / s.r * (1 + 0.12 * nRim(x * CRA.rimFreq + 2.7, z * CRA.rimFreq - 6.1));
+        if (u < SC.crater[1]) {
+          const f = 1 - smoothstep(SC.crater[0], SC.crater[1], u);
+          if (f > scar) scar = f;
+        }
+      }
+    }
+    if (scar > 0) {
+      const k = 1 - SC.amount * scar * (0.75 + 0.25 * acc);
+      r *= k; g *= k; b *= k;
+    }
     if (rd > 0) {
       const k = RP.tint * rd;
       r += (ROAD_COLOR[0] - r) * k; g += (ROAD_COLOR[1] - g) * k; b += (ROAD_COLOR[2] - b) * k;
@@ -660,10 +825,13 @@ export function createTerrain({ seed, region } = {}) {
 }
 
 /**
- * Corridors that give every landmark a walkable route: a landmark within `linkDist` of a road (beyond
- * its pad) counts as linked; the others are linked one at a time, nearest first, by a straight corridor
- * to the nearest point of a road or of an already linked landmark. Deterministic (region data only).
- * @returns {{ ax, az, bx, bz, from: string, to: string }[]}
+ * Corridors that give every landmark a walkable route. A landmark within `linkDist` m of a road (beyond
+ * its pad radius) counts as linked; the others are linked one at a time, nearest first, by a straight
+ * corridor to the nearest point of a road or to an already linked landmark. Region data only, so it is
+ * the same for every seed.
+ * @param {object} region a prepared region
+ * @param {number} [linkDist]
+ * @returns {{ ax: number, az: number, bx: number, bz: number, from: string, to: string }[]}
  */
 export function buildPasses(region, linkDist = 25) {
   const segs = [];
