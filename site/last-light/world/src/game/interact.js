@@ -212,11 +212,13 @@ export class InteractionSystem {
       const gift = donationCost(f);
       if (gift) {
         const affordable = canAfford(this.inv, gift);
+        const maxed = rep >= REP.max;
         actions.push({
           label: `Offer ${formatCost(gift, this.resources)}`,
-          hint: affordable ? `+${REP.donate} standing with ${name}` : `You need ${formatCost(gift, this.resources)}`,
-          enabled: affordable,
+          hint: maxed ? 'They could not think more highly of you' : affordable ? `+${REP.donate} standing with ${name}` : `You need ${formatCost(gift, this.resources)}`,
+          enabled: affordable && !maxed,
           run: () => {
+            if (F.rep(fid) >= REP.max) return { toast: `${name} already hold you in the highest regard`, tone: 'info' };
             const don = donationFor(f, this.inv);
             if (!don) return { toast: 'Not enough supplies', tone: 'warn' };
             spend(this.inv, don.cost);
@@ -248,13 +250,20 @@ export class InteractionSystem {
       }
       if (!member && f.recruits) {
         const can = F.canJoin(fid);
+        // already sworn to someone else: joining here defects from them, so say so
+        const cur = F.allegiance !== 'player' ? F.def(F.allegiance) : null;
+        const curName = cur ? cur.short || cur.name : '';
         actions.push({
           label: `Join ${f.name}`,
-          hint: can.ok ? 'Your colony will fly their banner; their enemies become yours' : can.reason,
+          hint: !can.ok ? can.reason
+            : cur ? `Leaves ${curName}: -${REP.defectPenalty} standing with them; ${name}'s enemies become yours`
+              : 'Your colony will fly their banner; their enemies become yours',
           enabled: can.ok,
+          danger: !!cur,
           run: () => {
             const r = F.join(fid) || { ok: true };
-            return r.ok ? { toast: `You joined ${f.name}`, tone: 'good', refresh: true } : { toast: r.reason, tone: 'warn' };
+            if (!r.ok) return { toast: r.reason, tone: 'warn' };
+            return { toast: cur ? `You left ${cur.name} and joined ${f.name}` : `You joined ${f.name}`, tone: cur ? 'warn' : 'good', refresh: true };
           },
         });
       }

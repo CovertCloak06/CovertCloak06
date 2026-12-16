@@ -390,8 +390,9 @@ async function boot() {
     return factions.join(id) || { ok: true };
   }
   function foundFaction(name) {
-    const clean = String(name || '').replace(/\s+/g, ' ').trim().slice(0, 32);
-    if (clean.length < 2) return { ok: false, reason: 'Give your faction a name' };
+    // factions.foundFaction validates the name by code points (an emoji is one character)
+    const clean = String(name || '').replace(/\s+/g, ' ').trim();
+    if (!clean) return { ok: false, reason: 'Give your faction a name' };
     const can = factions.canFound();
     if (!can.ok) return can;
     const cost = factionsData.player.foundCost || {};

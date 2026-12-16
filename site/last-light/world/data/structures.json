@@ -1,0 +1,39 @@
+{
+  "_doc": [
+    "Structures the player can build in the open world (the thin construction layer). PRELIMINARY names, costs and numbers for creative direction to revise; id is the stable save key (never rename).",
+    "cost: resources spent to build (ids from resources.json). refund: share of the cost returned when dismantled.",
+    "radius: collider and footprint radius in metres. maxSlope: steepest ground (degrees) it can stand on.",
+    "claim (beacons): a territory influence source for the player's allegiance, { radius m, strength 0..1 }; spacing: least distance to another structure of the same kind and to the colony centre; clearance: least distance from any landmark's pad edge.",
+    "extract (extractors): built on a deposit (snapped to it within snap m); drills rate units per game minute from the deposit into a stockpile of up to cap, collected by interacting.",
+    "slot: the asset slot in assets.json that will replace the procedural placeholder."
+  ],
+  "version": 1,
+  "structures": [
+    {
+      "id": "beacon",
+      "name": "Claim beacon",
+      "short": "Beacon",
+      "summary": "A signal mast that claims the ground around it for your allegiance.",
+      "cost": { "ferrite": 50, "salvage": 30, "crystal": 10 },
+      "refund": 0.5,
+      "radius": 1.6,
+      "maxSlope": 16,
+      "claim": { "radius": 75, "strength": 0.8 },
+      "spacing": 110,
+      "clearance": 20,
+      "slot": "build.beacon"
+    },
+    {
+      "id": "extractor",
+      "name": "Extractor rig",
+      "short": "Extractor",
+      "summary": "A drill that works a deposit while you are away and stockpiles what it brings up.",
+      "cost": { "ferrite": 30, "salvage": 20 },
+      "refund": 0.5,
+      "radius": 1.8,
+      "maxSlope": 22,
+      "extract": { "rate": 8, "cap": 80, "snap": 9 },
+      "slot": "build.extractor"
+    }
+  ]
+}

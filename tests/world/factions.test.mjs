@@ -264,3 +264,40 @@ test('serialize and apply round trip', () => {
   m.apply(null);
   m.apply('junk');
 });
+
+test('a change clamped away at +-100 does not spread to allies and enemies', () => {
+  const { f, events } = make();
+  f.adjustRep('vanguard', 200, 'test');
+  assert.equal(f.rep('vanguard'), 100);
+  const others = Object.fromEntries(f.ids.filter((id) => id !== 'vanguard' && id !== PLAYER).map((id) => [id, f.rep(id)]));
+  events.rep.length = 0;
+  f.adjustRep('vanguard', 5, 'donation');
+  assert.equal(f.rep('vanguard'), 100);
+  assert.equal(events.rep.length, 0, 'nothing changed, so nothing spreads');
+  for (const [id, v] of Object.entries(others)) assert.equal(f.rep(id), v, id);
+});
+
+test('an unfounded colony keeps the identity in the data when a save is applied', () => {
+  const { f } = make();
+  const saved = f.serialize();
+  const revised = clone(DATA);
+  revised.player.name = 'Ember Hold';
+  revised.player.short = 'Ember';
+  revised.player.colors = { primary: '#802010', secondary: '#ffaa55', glow: '#ffcc77' };
+  const g = new FactionSystem({ data: revised });
+  g.apply(saved);
+  assert.equal(g.player.name, 'Ember Hold');
+  assert.equal(g.player.short, 'Ember');
+  assert.equal(g.player.colors.primary, '#802010');
+  assert.equal(g.player.founded, false);
+  // a founded faction's own name survives the same change
+  const { f: h } = make();
+  for (const id of h.ids) if (id !== PLAYER && !h.def(id).locked) h.adjustRep(id, 0);
+  const r = h.foundFaction('Ash Wardens');
+  if (r.ok) {
+    const k = new FactionSystem({ data: revised });
+    k.apply(h.serialize());
+    assert.equal(k.player.name, 'Ash Wardens');
+    assert.equal(k.player.founded, true);
+  }
+});

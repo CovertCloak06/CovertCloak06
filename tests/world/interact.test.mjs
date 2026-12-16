@@ -168,3 +168,23 @@ test('colony console: found a faction while independent, declare independence wh
   assert.equal(factions.allegiance, 'player');
   assert.ok(d.actions.some((a) => a.label.startsWith('Save')));
 });
+
+test('no gift once standing is maxed; joining while sworn elsewhere is flagged as a defection', () => {
+  const { sys, factions, inv } = setup();
+  inv.ferrite = 200; inv.salvage = 200; inv.biomass = 200; inv.crystal = 200;
+  factions.adjustRep('vanguard', 200, 'test');
+  let d = sys.dialogFor('fort_bastion');
+  const gift = d.actions.find((a) => /^Offer/.test(a.label));
+  assert.ok(gift, 'the gift is listed');
+  assert.equal(gift.enabled, false);
+  assert.match(gift.hint, /could not think more highly/);
+  // sworn to the Forsaken, then offered the Vanguard
+  factions.adjustRep('forsaken', 60, 'test');
+  const j = factions.join('forsaken');
+  assert.ok(j.ok, j.reason);
+  d = sys.dialogFor('fort_bastion');
+  const join = d.actions.find((a) => /^Join/.test(a.label));
+  assert.ok(join, 'the Vanguard still recruit a Forsaken member');
+  assert.equal(join.danger, true);
+  assert.match(join.hint, new RegExp(`-${REP.defectPenalty} standing`));
+});

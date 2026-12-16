@@ -178,6 +178,17 @@ export class WorldSim {
     this.log = [];
     this._buf = [];
     this._sources = ss.map((s) => ({ id: s.id, owner: s.owner, x: s.x, z: s.z, radius: radiusOf(s), strength: s.strength }));
+    this._extra = [];
+    this._pushSources();
+  }
+
+  /**
+   * Territory sources that are not settlements (the player's claim beacons): `[{ id, owner, x, z,
+   * radius, strength }]`, owner raw like a landmark's. Kept alongside the settlements' sources from
+   * now on; they take no part in skirmishes.
+   */
+  setExtraSources(list) {
+    this._extra = Array.isArray(list) ? list.filter((s) => s && Number.isFinite(s.x) && Number.isFinite(s.z)).map((s) => ({ ...s })) : [];
     this._pushSources();
   }
 
@@ -427,7 +438,7 @@ export class WorldSim {
       src.radius = radiusOf(s);
       src.strength = s.strength;
     }
-    this.territory.setSources(this._sources);
+    this.territory.setSources(this._extra.length ? this._sources.concat(this._extra) : this._sources);
   }
 
   _event(kind, s, t, text, a, b) {

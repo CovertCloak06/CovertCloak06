@@ -206,7 +206,8 @@ export class FactionSystem {
   /**
    * Changes the player's standing with a faction (clamped to -100..100, whole points) and returns
    * the new value. Locked factions and the player never change. With `propagate` (default), every
-   * other diplomatic faction f also changes by `delta * relation(id, f) / 100 * REP.propagate`,
+   * other diplomatic faction f also changes by `applied * relation(id, f) / 100 * REP.propagate`
+   * (applied = the change actually made, so nothing spreads from a faction already at +-100),
    * rounded half away from zero, when that is at least 1. Emits `rep` for each change.
    */
   adjustRep(id, delta, reason = '', { propagate = true } = {}) {
@@ -216,12 +217,15 @@ export class FactionSystem {
       return this.rep(id);
     }
     if (this._locked[i] || !Number.isFinite(delta) || delta === 0) return this._rep[i];
-    this._setRep(i, this._rep[i] + roundSym(delta), reason, null);
-    if (propagate) {
+    const before = this._rep[i];
+    this._setRep(i, before + roundSym(delta), reason, null);
+    // allies and enemies feel the change that happened, not the one asked for (none at +-100)
+    const applied = this._rep[i] - before;
+    if (propagate && applied !== 0) {
       const n = this._n;
       for (let j = 0; j < n; j++) {
         if (j === i || this._locked[j]) continue;
-        const d = roundSym(delta * this._rel[i * n + j] / 100 * REP.propagate);
+        const d = roundSym(applied * this._rel[i * n + j] / 100 * REP.propagate);
         if (d !== 0) this._setRep(j, this._rep[j] + d, reason, id);
       }
     }
@@ -429,8 +433,9 @@ export class FactionSystem {
       this._allegiance = PLAYER;
     }
     const p = saved.player;
-    if (isObj(p)) {
-      if (typeof p.founded === 'boolean') this._player.founded = p.founded;
+    // the provisional colony keeps the identity in factions.json; only a founded faction's is the player's own
+    if (isObj(p) && p.founded === true) {
+      this._player.founded = true;
       const v = validateFactionName(p.name);
       if (v.ok) this._player.name = v.name;
       if (typeof p.short === 'string' && validateFactionName(p.short).ok) this._player.short = p.short.trim();
