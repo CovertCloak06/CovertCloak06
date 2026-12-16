@@ -291,7 +291,7 @@ Medium tier on a mid-range PC: 60 fps, at most about 300 draw calls and 600k tri
 
 ## 11. Testing
 
-- Unit tests: `node --test tests/world/` (pure modules: determinism, terrain stamps and budget, scatter, collision, factions, territory, sim, entities, economy, save and migration).
+- Unit tests: `node --test tests/world/*.test.mjs` (pure modules: determinism, terrain stamps and budget, scatter, collision, factions, territory, sim, entities, economy, save and migration, interactions, building).
 - Browser: headless Chromium through the Playwright library with `--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader`; `?paused` stops the clock and `window.__LLW.step(dt, frames)` advances it. Hooks: `ready`, `error`, `state()`, `step(dt, frames)` (advances, then renders once), `render()`, `teleport(x, z, yaw?)`, `setIntent({ x, z, run })` (world space), `moveTo(x, z)`, `stop()`, `interact()` (presses E; returns the dialog's action labels), `dialogAction(i)`, `closeDialog()`, `setQuality(id)`, `save()`, `reset()`, `simSteps(n)`, `discover(id)`, `give(items)`, `faction.{ join, leave, found, adjust, list }`, `camera(headingDeg, pitchDeg, dist)` (heading 0 = looking north), `groundAt(x, z)`, `points()` (interact points), `deposits(x, z, r)`, `pick(clientX, clientY)` (ground under a screen point), `tap(clientX, clientY)`, `stats()`. `node tests/world/e2e.mjs --out <folder>` drives them end to end.
 - No console errors; look at screenshots.
 

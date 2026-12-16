@@ -234,15 +234,25 @@ async function boot() {
       }
       log(`save ${loaded.status}: game time ${Math.round(worldsim.time)} s`);
     } catch (err) {
-      // Half-applied state is unsafe to play on: keep a copy, clear the save and start again.
-      console.warn('[LLW] the save could not be applied; starting a new game', err);
-      try { storage.setItem(SAVE_KEY + '_corrupt', JSON.stringify(loaded.state)); } catch { /* best effort */ }
+      // Half-applied state is unsafe to play on: keep a copy under its own key, then start again.
+      // Without a copy the save is left untouched and the game stops, rather than lose it.
+      console.warn('[LLW] the save could not be applied', err);
+      const backup = `${SAVE_KEY}_corrupt_${Number.isFinite(loaded.state.savedAt) ? loaded.state.savedAt : Date.now()}`;
+      let kept = false;
+      try { storage.setItem(backup, JSON.stringify(loaded.state)); kept = true; } catch { /* storage full or refused */ }
+      if (!kept) throw new Error('your save could not be loaded or backed up, so it was left untouched (free some browser storage and reload)');
       store.clear();
       location.reload();
       return;
     }
   } else if (loaded.status === 'corrupt') {
-    bootNotes.push({ text: 'Your save could not be read, so a new game started. A copy of it was kept.', tone: 'bad' });
+    if (store.locked) {
+      // the unreadable save could not be backed up, so it stays where it is and nothing overwrites it
+      saveBlocked = true;
+      bootNotes.push({ text: 'Your save could not be read or backed up (storage is full). It is kept untouched, and this session will not save until space is freed.', tone: 'bad' });
+    } else {
+      bootNotes.push({ text: 'Your save could not be read, so a new game started. A copy of it was kept.', tone: 'bad' });
+    }
   } else if (loaded.status === 'newer') {
     // A save from a newer build: play on, but never overwrite it.
     saveBlocked = true;
@@ -364,7 +374,11 @@ async function boot() {
   function runDialogAction(a) {
     const r = (a && a.run && a.run()) || {};
     if (r.toast) hud.toast(r.toast, r.tone || 'info');
-    if (r.save) { if (!saveBlocked) autosaver.flush('console'); }
+    if (r.save) {
+      const res = saveBlocked ? { ok: false, error: 'this session does not save (it would overwrite a save it cannot read)' } : autosaver.flush('console');
+      hud.toast(res.ok ? 'Game saved' : `Not saved: ${res.error}`, res.ok ? 'good' : 'bad');
+      saveWarned = res.ok ? null : res.error;
+    }
     if (r.openFactions) {
       closeDialog();
       hud.toggleFactions();
@@ -424,16 +438,32 @@ async function boot() {
   hud.onMapClose = () => {};
 
   function resetWorld() {
+    const wasBlocked = saveBlocked;
     saveBlocked = true;
     autosaver.stop();
-    store.clear();
+    if (!store.clear()) {
+      // a newer build's save that could not be copied stays put; so does this session
+      hud.toast('The world could not be reset: the browser refused to change the save. Free some storage and try again.', 'bad');
+      saveBlocked = wasBlocked;
+      if (!saveBlocked) autosaver.start();
+      return false;
+    }
     log('world reset');
     location.reload();
+    return true;
   }
 
   // ---- events -------------------------------------------------------------------------------
   let factionsDirty = true;
   bus.on('inventory', () => hud.setInventory(inv));
+  // failed autosaves reach the player once per distinct reason
+  let saveWarned = null;
+  bus.on('save', (e) => {
+    if (e.ok) { saveWarned = null; return; }
+    if (e.reason === 'console' || e.error === saveWarned) return;
+    saveWarned = e.error;
+    hud.toast(`Autosave failed: ${e.error}`, 'bad');
+  });
   bus.on('rep', () => { factionsDirty = true; });
   bus.on('allegiance', (e) => {
     factionsDirty = true;

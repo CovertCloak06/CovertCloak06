@@ -70,7 +70,7 @@ Every data file starts with a `_doc` array describing its fields. Names, lore an
 | 3D colony | `site/last-light/3d/` | The colony-defence combat sandbox: units, raids, the tank and the Conqueror; its combat moves into the open world next |
 | DOM build | `site/last-light/index.html` | The original 2D colony manager (shipped) |
 
-Run a build with `python3 -m http.server --directory site` and open `/last-light/world/`. Unit tests: `node --test tests/world/`.
+Run a build with `python3 -m http.server --directory site` and open `/last-light/world/`. Unit tests: `node --test tests/world/*.test.mjs`.
 
 ## Decisions log
 

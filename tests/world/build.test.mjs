@@ -11,6 +11,7 @@ import { WorldSim } from '../../site/last-light/world/src/sim/worldsim.js';
 import { emptyInventory, depositAmount } from '../../site/last-light/world/src/sim/economy.js';
 import { prepareRegion } from '../../site/last-light/world/src/world/region.js';
 import { createTerrain } from '../../site/last-light/world/src/world/terrain.js';
+import { InteractionSystem } from '../../site/last-light/world/src/game/interact.js';
 
 const DATA = new URL('../../site/last-light/world/data/', import.meta.url);
 const json = (p) => JSON.parse(readFileSync(new URL(p, DATA), 'utf8'));
@@ -224,4 +225,42 @@ test('menu and points', () => {
   assert.equal(pts.length, 1);
   assert.equal(pts[0].kind, 'structure');
   assert.equal(pts[0].structureId, 'bld:1');
+});
+
+test('interacting with structures: collect straight away, then the panel with dismantle', () => {
+  const { build, inv, entities, factions, worldsim, setNow, getNow } = setup();
+  rich(inv);
+  const dep = entities.get('colony_scrap');
+  const ex = build.place('extractor', dep.x, dep.z).entity;
+  const sys = new InteractionSystem({
+    entities, factions, worldsim, region, resources, inventory: inv, points: () => build.points(), clock: () => getNow(), build,
+  });
+  setNow(getNow() + 90);
+  build.update(BUILD_TICK);
+  const px = dep.x + 3, pz = dep.z;
+  const t = sys.scan(px, pz);
+  assert.equal(t && t.kind, 'structure');
+  assert.match(sys.prompt().text, /collect 12 Salvage/);
+  const salvage = inv.salvage;
+  const r = sys.press(px, pz);
+  assert.equal(r.type, 'collect');
+  assert.equal(inv.salvage, salvage + 12);
+  sys.scan(px, pz);
+  assert.match(sys.prompt().text, /0\/80 Salvage/);
+  const d = sys.press(px, pz);
+  assert.equal(d.type, 'dialog');
+  assert.equal(d.id, ex.id);
+  assert.equal(d.spec.title, 'Extractor rig');
+  const labels = d.spec.actions.map((a) => a.label);
+  assert.deepEqual(labels, ['Collect', 'Dismantle']);
+  assert.equal(d.spec.actions[0].enabled, false);
+  const out = d.spec.actions[1].run();
+  assert.equal(out.close, true);
+  assert.equal(entities.get(ex.id), undefined);
+  // the colony console offers the build menu
+  const lm = region.landmarks.find((l) => l.kind === 'colony');
+  const console_ = sys.dialogFor(lm.id);
+  const b = console_.actions.find((a) => /^Build/.test(a.label));
+  assert.ok(b);
+  assert.equal(b.run().openBuild, true);
 });

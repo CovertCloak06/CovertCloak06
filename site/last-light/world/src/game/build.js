@@ -100,9 +100,13 @@ export class BuildSystem {
       this._defs.set(n.id, n);
     }
     this._colliders = new Map();
+    this._worked = new Set();   // deposit ids with an extractor on them
     this._seq = 0;
     this._acc = 0;
   }
+
+  /** True when an extractor works this deposit (the rig, not the player, takes from it). */
+  isWorked(depositId) { return this._worked.has(depositId); }
 
   /** The structure definitions, in data order. */
   defs() { return [...this._defs.values()]; }
@@ -120,6 +124,7 @@ export class BuildSystem {
   init() {
     for (const e of this.list()) {
       this._addCollider(e);
+      if (e.depositId) this._worked.add(e.depositId);
       const m = /^bld:(\d+)$/.exec(e.id);
       if (m) this._seq = Math.max(this._seq, Number(m[1]));
     }
@@ -138,7 +143,7 @@ export class BuildSystem {
   _depositNear(x, z, def, now) {
     let best = null, bestD2 = Infinity, reason = 'Extractors go on a resource deposit';
     for (const { e, d2 } of this.entities.queryRadius(x, z, def.extract.snap, 'deposit')) {
-      if (this.list().some((s) => s.depositId === e.id)) { reason = 'This deposit already has an extractor'; continue; }
+      if (this._worked.has(e.id)) { reason = 'This deposit already has an extractor'; continue; }
       if (depositAmount(e, now) < 1) { reason = 'This deposit is exhausted'; continue; }
       if (d2 < bestD2) { best = e; bestD2 = d2; }
     }
@@ -209,7 +214,7 @@ export class BuildSystem {
       id: `bld:${++this._seq}`, type: 'structure', kind, x: c.x, z: c.z, rot: num(rot, 0), spawned: true, builtAt: now,
       persist: def.extract ? { stock: 0, carry: 0, t: now } : {},
     };
-    if (def.extract) { e.depositId = c.depositId; e.resource = c.resource; }
+    if (def.extract) { e.depositId = c.depositId; e.resource = c.resource; this._worked.add(c.depositId); }
     this.entities.add(e);
     this._addCollider(e);
     if (def.claim) this._pushSources();
@@ -249,6 +254,7 @@ export class BuildSystem {
     const cid = this._colliders.get(id);
     if (cid !== undefined && this.collision) this.collision.remove(cid);
     this._colliders.delete(id);
+    if (e.depositId) this._worked.delete(e.depositId);
     this.entities.remove(id);
     if (def && def.claim) this._pushSources();
     if (this.bus) {

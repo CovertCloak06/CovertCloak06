@@ -239,7 +239,9 @@ export class WorldSim {
    * SIM.step steps). Returns the events (logged, not emitted on the bus).
    */
   catchUp(seconds) {
-    let left = Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds, SIM.catchUpMax) : 0;
+    // fold in the time already waiting for a step, so _acc ends below SIM.step (apply() expects that)
+    let left = (Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds, SIM.catchUpMax) : 0) + this._acc;
+    this._acc = 0;
     this._buf.length = 0;
     const big = SIM.catchUpStep > 0 ? SIM.catchUpStep : SIM.step;
     while (left >= big) { this._runStep(big, true); left -= big; }

@@ -345,3 +345,33 @@ test('autosave: a document-less win, failures reported, Node default without a w
   d.stop();
   assert.throws(() => new Autosaver({ store }), TypeError);
 });
+
+test('a second, different corrupt save gets its own backup; the first copy is never overwritten', () => {
+  let clock = 5000;
+  const storage = memStorage({ [SAVE_KEY]: 'first garbage' });
+  const store = new SaveStore({ storage, now: () => clock });
+  const r1 = quiet(() => store.load());
+  assert.equal(r1.status, 'corrupt');
+  assert.equal(r1.backup, `${SAVE_KEY}_corrupt`);
+  // the same text again (a reload before the new game saved) reuses the slot
+  assert.equal(quiet(() => store.load()).backup, `${SAVE_KEY}_corrupt`);
+  // different broken text later: a fresh key, both kept
+  storage.setItem(SAVE_KEY, 'second garbage');
+  clock = 9000;
+  const r2 = quiet(() => store.load());
+  assert.equal(r2.status, 'corrupt');
+  assert.equal(r2.backup, `${SAVE_KEY}_corrupt_9000`);
+  assert.equal(storage.getItem(`${SAVE_KEY}_corrupt`), 'first garbage');
+  assert.equal(storage.getItem(`${SAVE_KEY}_corrupt_9000`), 'second garbage');
+});
+
+test('clear() keeps a newer save in place when it cannot be copied away', () => {
+  const newer = JSON.stringify({ v: SAVE_VERSION + 1, savedAt: 1, player: { x: 0, z: 0 } });
+  const storage = memStorage({ [SAVE_KEY]: newer });
+  const store = new SaveStore({ storage });
+  assert.equal(quiet(() => store.load()).status, 'newer');
+  storage.setItem = () => { throw new DOMException('The quota has been exceeded.', 'QuotaExceededError'); };
+  assert.equal(quiet(() => store.clear()), false, 'reports the failure');
+  assert.equal(storage.getItem(SAVE_KEY), newer, 'the newer save is not deleted');
+  assert.equal(store.locked, 'newer', 'still protected');
+});

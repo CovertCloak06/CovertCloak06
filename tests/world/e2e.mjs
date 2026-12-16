@@ -1,5 +1,5 @@
 // End-to-end check of the open-world build in headless Chromium (software WebGL).
-// Not part of `node --test tests/world/` (it needs a browser and takes minutes):
+// Not part of `node --test tests/world/*.test.mjs` (it needs a browser and takes minutes):
 //   node tests/world/e2e.mjs [--out <screenshot folder>] [--port 8820] [--only name,name]
 // It serves site/ itself, drives the game through window.__LLW in ?paused mode, fails on any
 // console error, and saves screenshots to look at.

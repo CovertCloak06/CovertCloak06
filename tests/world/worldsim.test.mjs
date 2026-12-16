@@ -303,3 +303,31 @@ test('serialize / apply round trip continues exactly; apply is tolerant and clam
   c.sim.apply('junk');
   assert.equal(c.sim.time, 500);
 });
+
+test('catchUp folds in time already waiting for a step; nothing is lost and acc stays below a step', () => {
+  const { sim } = world();
+  sim.tick(SIM.step * 0.7);                               // 7 s waiting for the next step
+  assert.ok(Math.abs(sim.time - SIM.step * 0.7) < 1e-9);
+  sim.catchUp(SIM.step * 0.5);                            // 5 s offline: together one full step and 2 s over
+  assert.ok(Math.abs(sim.time - SIM.step * 1.2) < 1e-9, `time ${sim.time}`);
+  const saved = sim.serialize();
+  assert.ok(saved.acc >= 0 && saved.acc < SIM.step, `acc ${saved.acc}`);
+  const again = world().sim;
+  again.apply(JSON.parse(JSON.stringify(saved)));
+  assert.ok(Math.abs(again.time - sim.time) < 1e-9, 'a save taken right after catch-up restores the same time');
+});
+
+test('extra territory sources (claim beacons) are kept alongside the settlements through steps', () => {
+  const { sim, territory } = world();
+  const spot = { x: 0, z: -360 };                         // unclaimed ground in the north
+  const before = territory.controlAt(spot.x, spot.z).owner;
+  assert.equal(before, null, 'the test spot starts unclaimed');
+  sim.setExtraSources([{ id: 'bld:1', owner: 'player', x: spot.x, z: spot.z, radius: 75, strength: 0.8 }, { id: 'junk', x: NaN, z: 0 }]);
+  assert.equal(territory.controlAt(spot.x, spot.z).owner, 'player', `was ${before}`);
+  steps(sim, 5);
+  assert.equal(territory.controlAt(spot.x, spot.z).owner, 'player', 'still there after steps rebuild the sources');
+  sim.catchUp(600);
+  assert.equal(territory.controlAt(spot.x, spot.z).owner, 'player', 'and after a catch-up');
+  sim.setExtraSources([]);
+  assert.equal(territory.controlAt(spot.x, spot.z).owner, before, 'removed again');
+});

@@ -161,10 +161,15 @@ export class SaveStore {
 
   _corrupt(raw, error) {
     try {
-      this.storage.setItem(this.corruptKey, raw);
+      // never overwrite an earlier, different copy: a bug that rejects every save would otherwise
+      // replace the real one with the new game's on the next load
+      let key = this.corruptKey;
+      const prev = this.storage.getItem(key);
+      if (prev !== null && prev !== undefined && prev !== raw) key = `${this.corruptKey}_${this.now()}`;
+      this.storage.setItem(key, raw);
       this.locked = null;
-      console.warn(`[LLW] ${error}; it was copied to ${this.corruptKey} and a new game starts`);
-      return { state: null, status: 'corrupt', error };
+      console.warn(`[LLW] ${error}; it was copied to ${key} and a new game starts`);
+      return { state: null, status: 'corrupt', error, backup: key };
     } catch (err) {
       this.locked = 'corrupt';
       const e = `${error}; it could not be copied to ${this.corruptKey} (${msg(err)}), so saving is paused to keep it`;
@@ -214,7 +219,11 @@ export class SaveStore {
       if (this.locked === 'newer') {
         const raw = this.storage.getItem(this.key);
         if (raw !== null && raw !== undefined) {
-          try { this.storage.setItem(`${this.key}_newer`, raw); } catch (err) { console.warn(`[LLW] could not keep the newer save: ${msg(err)}`); }
+          // keep the newer build's save, or keep it where it is: never delete it without a copy
+          try { this.storage.setItem(`${this.key}_newer`, raw); } catch (err) {
+            console.warn(`[LLW] could not keep the newer save, so it stays where it is: ${msg(err)}`);
+            return false;
+          }
         }
       }
       this.storage.removeItem(this.key);
