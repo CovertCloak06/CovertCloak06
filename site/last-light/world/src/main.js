@@ -21,11 +21,14 @@ import { WorldSim } from './sim/worldsim.js';
 import { SaveStore, Autosaver } from './save/store.js';
 import { PlayerController } from './game/player.js';
 import { InteractionSystem } from './game/interact.js';
+import { BuildSystem } from './game/build.js';
+import { BuildPlacement } from './game/placement.js';
 import { createRenderer } from './render/renderer.js';
 import { ChunkManager, FarTerrain, LiquidPlane } from './render/terrainview.js';
 import { ScatterManager } from './render/scatterview.js';
 import { AssetRegistry } from './render/assets.js';
 import { LandmarkManager, DepositView } from './render/landmarkview.js';
+import { StructureView } from './render/structureview.js';
 import { loadCharacter, Avatar } from './render/character.js';
 import { OrbitCamera } from './render/camera.js';
 import { Input } from './ui/input.js';
@@ -161,12 +164,13 @@ async function boot() {
   bootText('Reading the Frontier survey…', 0.05);
 
   const { paths, manifest } = await resolvePaths();
-  const [factionsData, resourcesData, regionData, prefabsData, assetsData] = await Promise.all([
+  const [factionsData, resourcesData, regionData, prefabsData, assetsData, structuresData] = await Promise.all([
     fetchJSON(paths.data + 'factions.json'),
     fetchJSON(paths.data + 'resources.json'),
     fetchJSON(paths.data + 'regions/frontier.json'),
     fetchJSON(paths.data + 'prefabs.json'),
     fetchJSON(paths.data + 'assets.json'),
+    fetchJSON(paths.data + 'structures.json'),
   ]);
   const resources = resourcesData.resources;
   bootText('Raising the terrain…', 0.15);
@@ -260,6 +264,15 @@ async function boot() {
     console.warn('[LLW]', loaded.error || 'save from a newer version');
   }
   worldsim.refreshSources();
+
+  // What the player built (claim beacons, extractor rigs): saved with the entities, so init()
+  // restores their colliders and claims, and produce() credits the time since the last save.
+  const build = new BuildSystem({
+    defs: structuresData.structures, entities, terrain, region, factions, territory, worldsim, collision,
+    inventory: inv, resources, clock: () => worldsim.time, bus,
+  });
+  build.init();
+  build.produce();
   bootText('Unpacking the colony kit…', 0.45);
 
   const assets = new AssetRegistry({ paths, slots: assetsData.slots, manifest });
@@ -295,6 +308,9 @@ async function boot() {
   const liquid = region.liquid ? new LiquidPlane({ scene, liquid: region.liquid, bounds: region.bounds }) : null;
   const scatter = new ScatterManager({ scene, terrain, collision, quality: QUALITY[quality], seed: region.seed, assets });
   const ground = (x, z) => chunks.groundHeight(x, z);
+  const structureView = new StructureView({ scene, ground, build, factions, resources });
+  structureView.refresh();
+  const placement = new BuildPlacement({ build });
 
   const player = new PlayerController({
     ground, slopeAt: (x, z) => terrain.slopeAt(x, z), collision, bounds: region.bounds, liquidLevel: terrain.liquidLevel, config: PLAYER,
@@ -312,8 +328,10 @@ async function boot() {
   const input = new Input({ canvas, win: window });
   const hud = new HUD({ doc: document, resources, factions, bus });
   const mapView = new MapView({ terrain, region, territory, factions });
+  // Interaction points: the landmarks' and the player's structures (rebuilt when one is built or dismantled).
+  let allPoints = interactPoints.concat(build.points());
   const interact = new InteractionSystem({
-    entities, factions, worldsim, region, resources, inventory: inv, points: () => interactPoints, clock: () => worldsim.time, bus,
+    entities, factions, worldsim, region, resources, inventory: inv, points: () => allPoints, clock: () => worldsim.time, bus, build,
   });
 
   /** Turns the camera to look along world direction (dx, dz), whatever yaw convention it uses. */
@@ -358,12 +376,12 @@ async function boot() {
   }
 
   // ---- dialogs and faction actions ------------------------------------------------------------
-  let dialogLandmark = null;
+  let dialogId = null;     // the landmark or structure whose dialog is open
   let dialogSpec = null;
-  function openDialog(landmarkId) {
+  function openDialog(id) {
     interact.cancel();
-    dialogLandmark = landmarkId;
-    dialogSpec = interact.dialogFor(landmarkId);
+    dialogId = id;
+    dialogSpec = interact.dialogFor(id);
     hud.showDialog({
       title: dialogSpec.title,
       subtitle: dialogSpec.subtitle,
@@ -384,13 +402,81 @@ async function boot() {
       hud.toggleFactions();
       return r;
     }
-    if (r.refresh && dialogLandmark) { openDialog(dialogLandmark); requestSave('dialog'); }
+    if (r.openBuild) {
+      closeDialog();
+      openBuildMenu();
+      return r;
+    }
+    if (r.startBuild) {
+      startPlacement(r.startBuild);
+      return r;
+    }
+    if (r.close) {
+      closeDialog();
+      requestSave('dialog');
+      return r;
+    }
+    if (r.refresh && dialogId) { openDialog(dialogId); requestSave('dialog'); }
     return r;
   }
   function closeDialog() {
-    dialogLandmark = null;
+    dialogId = null;
     dialogSpec = null;
     hud.closeDialog();
+  }
+
+  // ---- building -------------------------------------------------------------------------------
+  /** The build menu: each structure with its cost; picking one starts placement. */
+  function openBuildMenu() {
+    if (placement.active) placement.cancel();
+    interact.cancel();
+    const items = build.menu(inv);
+    const side = factions.def(factions.ownerOf('player'));
+    dialogId = null;
+    dialogSpec = {
+      build: true,
+      title: 'Build',
+      subtitle: `Claims and rigs for ${side ? side.short || side.name : 'your colony'}`,
+      body: 'Pick a structure, then walk to where it should stand. [E] builds it, [R] turns it, [Esc] or [B] cancels.',
+      actions: items.map((m) => ({
+        label: `${m.name} · ${m.costText}`, hint: m.affordable ? m.summary : `${m.summary} (you cannot afford it yet)`, enabled: true,
+        run: () => ({ startBuild: m.id }),
+      })),
+    };
+    hud.showDialog({
+      title: dialogSpec.title, subtitle: dialogSpec.subtitle, body: dialogSpec.body,
+      actions: dialogSpec.actions.map((a) => ({ label: a.label, hint: a.hint, enabled: a.enabled, onClick: () => runDialogAction(a) })),
+    });
+  }
+  function startPlacement(kind) {
+    closeDialog();
+    const r = placement.start(kind);
+    if (!r.ok) { hud.toast(r.reason, 'warn'); return r; }
+    pendingUse = null;
+    interact.cancel();
+    if (hud.setBuildMode) hud.setBuildMode(true);
+    return r;
+  }
+  function endPlacement() {
+    placement.cancel();
+    structureView.clearGhost();
+    if (hud.setBuildMode) hud.setBuildMode(false);
+  }
+  function confirmPlacement() {
+    const kind = placement.kind;
+    const r = placement.confirm();
+    if (!r.ok) { hud.toast(r.reason || 'You cannot build here', 'warn'); return r; }
+    endPlacement();
+    const def = build.def(kind);
+    hud.toast(`${def ? def.name : 'Structure'} built`, 'good');
+    avatar.playOnce('interact');
+    return r;
+  }
+  /** B and the touch Build button: open the menu, or cancel placement. */
+  function toggleBuild() {
+    if (placement.active) { endPlacement(); return; }
+    if (hud.isModalOpen()) return;
+    openBuildMenu();
   }
 
   /** Factions the player has met: one of their landmarks is discovered. */
@@ -423,12 +509,13 @@ async function boot() {
     if (r && r.ok === false) hud.toast(r.reason || 'Not possible', 'warn');
     else if (okText) hud.toast(okText, 'good');
     hud.renderFactions();
-    if (dialogLandmark) openDialog(dialogLandmark);
+    if (dialogId) openDialog(dialogId);
     requestSave('faction');
     return r;
   };
 
-  hud.onInteract = () => pressInteract();
+  hud.onInteract = () => (placement.active ? confirmPlacement() : pressInteract());
+  hud.onBuild = () => toggleBuild();
   hud.onJoin = (id) => report(joinFaction(id), `You joined ${factions.def(id)?.name || id}`);
   hud.onLeave = () => report(factions.leave() || { ok: true }, 'Your colony stands alone again');
   hud.onFound = (name) => report(foundFaction(name), `You founded ${String(name || '').trim()}`);
@@ -465,9 +552,17 @@ async function boot() {
     hud.toast(`Autosave failed: ${e.error}`, 'bad');
   });
   bus.on('rep', () => { factionsDirty = true; });
+  const structuresChanged = (why) => {
+    allPoints = interactPoints.concat(build.points());
+    structureView.refresh();
+    requestSave(why);
+  };
+  bus.on('build', () => structuresChanged('build'));
+  bus.on('dismantle', () => structuresChanged('dismantle'));
   bus.on('allegiance', (e) => {
     factionsDirty = true;
     worldsim.refreshSources();
+    structureView.setColors();
     lastControlOwner = undefined;
     requestSave('allegiance');
     log(`allegiance ${e.from} -> ${e.to} (${e.kind})`);
@@ -492,7 +587,13 @@ async function boot() {
       avatar.playOnce('interact');
     } else if (r.type === 'dialog') {
       player.stop();
-      openDialog(interact.target.landmarkId);
+      openDialog(r.id || interact.target.landmarkId);
+    } else if (r.type === 'collect') {
+      player.stop();
+      if (interact.target) faceTowards(interact.target.x, interact.target.z);
+      avatar.playOnce('interact');
+      hud.toast(`Collected ${r.text}`, 'good');
+      requestSave('collect');
     }
     return r;
   }
@@ -527,10 +628,11 @@ async function boot() {
   function handleTap(tap) {
     const p = groundPick(tap.x, tap.y);
     if (!p) return;
+    if (placement.active) { pendingUse = null; player.moveTo(p.x, p.z); return; }  // the ghost follows the player
     // A tap on something usable walks there and uses it; anywhere else just walks.
     let best = null, bestD2 = 9;
     for (const { e, d2 } of entities.queryRadius(p.x, p.z, 3, 'deposit')) if (d2 < bestD2) { best = { id: e.id, x: e.x, z: e.z }; bestD2 = d2; }
-    for (const q of interactPoints) {
+    for (const q of allPoints) {
       const d2 = (q.x - p.x) ** 2 + (q.z - p.z) ** 2;
       const reach = Math.max(3, (q.r || 1) + 1);
       if (d2 < reach * reach && d2 < bestD2 + 4) { best = { id: q.kind === 'cache' ? 'cache:' + q.landmarkId : q.id, x: q.x, z: q.z }; bestD2 = d2; }
@@ -605,14 +707,20 @@ async function boot() {
     if (input.pressed('Escape')) {
       if (dialogSpec) closeDialog();
       else if (modal && hud.closeAll) hud.closeAll();
+      else if (placement.active) endPlacement();
       else interact.cancel();
+    }
+    if (input.pressed('KeyB')) {
+      if (dialogSpec && dialogSpec.build) closeDialog();
+      else toggleBuild();
     }
     if (!modal || !dialogSpec) {
       if (input.pressed('KeyM')) { hud.toggleMap(); if (hud.isModalOpen()) drawBigMap(); }
       if (input.pressed('KeyU')) hud.toggleFactions();
     }
     if (input.pressed('F1')) { debugOn = !debugOn; if (!debugOn) hud.setDebug(null); }
-    if (!modal && input.pressed('KeyE')) pressInteract();
+    if (!modal && input.pressed('KeyE')) { if (placement.active) confirmPlacement(); else pressInteract(); }
+    if (!modal && placement.active && input.pressed('KeyR')) placement.rotate();
     if (!modal) for (const tap of taps) handleTap(tap);
     if (hud.setTouch && input.touch) hud.setTouch(true);
     if (hud.setJoystick && input.joystick) hud.setJoystick(input.joystick);
@@ -665,8 +773,8 @@ async function boot() {
       hud.toast(`Discovered: ${lm.name}${rep}`, 'good');
       requestSave('discover');
     }
-    if (!modal) interact.scan(s.x, s.z);
-    if (pendingUse && !modal) {
+    if (!modal && !placement.active) interact.scan(s.x, s.z);
+    if (pendingUse && !modal && !placement.active) {
       const t = interact.target;
       if (t && t.id === pendingUse.id && !interact.action) { pendingUse = null; pressInteract(); }
       else if (!s.target && !s.moving) pendingUse = null; // arrived (or gave up) and nothing usable here
@@ -685,14 +793,25 @@ async function boot() {
         requestSave('loot');
       }
     }
-    const p = interact.prompt();
-    if (p) {
-      const key = p.key && !input.touch ? `[${p.key}] ` : '';
-      hud.setPrompt(key + p.text, p.progress);
-    } else hud.setPrompt(null);
+    if (placement.active) {
+      // the ghost stands in front of the player; E builds it there
+      const spot = placement.update(s.x, s.z, s.yaw);
+      if (spot) structureView.setGhost(placement.kind, spot.x, spot.z, spot.rot, spot.ok);
+      const pp = placement.prompt();
+      const keys = input.touch ? '' : (pp.ok ? '[E] ' : '');
+      hud.setPrompt(`${keys}${pp.text}${input.touch ? '' : ' · [R] turn · [Esc] cancel'}`);
+    } else {
+      const p = interact.prompt();
+      if (p) {
+        const key = p.key && !input.touch ? `[${p.key}] ` : '';
+        hud.setPrompt(key + p.text, p.progress);
+      } else hud.setPrompt(null);
+    }
 
-    // 7. World simulation.
+    // 7. World simulation and the player's structures.
     worldsim.tick(dt);
+    build.update(dt);
+    structureView.update(dt);
 
     // 8. HUD.
     hudClock += dt; mapClock += dt; compassClock += dt;
@@ -776,6 +895,8 @@ async function boot() {
       action: interact.action ? { kind: interact.action.kind, t: interact.action.t, dur: interact.action.dur } : null,
       dialog: dialogSpec ? { title: dialogSpec.title, actions: dialogSpec.actions.map((a) => ({ label: a.label, enabled: a.enabled })) } : null,
       modal: hud.isModalOpen(), avatarFallback: !!avatar.fallback, saveBlocked,
+      placing: placement.active ? { kind: placement.kind, rot: placement.rot, spot: placement.spot ? { x: placement.spot.x, z: placement.spot.z, ok: placement.spot.ok, reason: placement.spot.reason } : null } : null,
+      structures: build.list().map((e) => ({ id: e.id, kind: e.kind, x: e.x, z: e.z, stock: build.stockOf(e.id) })),
       camera: { yaw: cam.yaw, pitch: cam.pitch, dist: cam.dist, x: camera.position.x, y: camera.position.y, z: camera.position.z },
     };
   }
@@ -846,7 +967,21 @@ async function boot() {
       return state().camera;
     },
     groundAt: (x, z) => ground(x, z),
-    points: () => interactPoints.map((q) => ({ ...q })),
+    points: () => allPoints.map((q) => ({ ...q })),
+    build: {
+      menu: () => build.menu(inv),
+      check: (kind, x, z) => { const c = build.check(kind, x, z); return { ok: c.ok, reason: c.reason || null, x: c.x, z: c.z, depositId: c.depositId || null }; },
+      place: (kind, x, z, rot = 0) => { const r = build.place(kind, x, z, rot); return r.ok ? { ok: true, id: r.entity.id, x: r.entity.x, z: r.entity.z } : { ok: false, reason: r.reason }; },
+      list: () => build.list().map((e) => ({ id: e.id, kind: e.kind, x: e.x, z: e.z, rot: e.rot, stock: build.stockOf(e.id), depositId: e.depositId || null })),
+      collect: (id) => build.collect(id),
+      dismantle: (id) => build.dismantle(id),
+      openMenu: () => { openBuildMenu(); return state().dialog; },
+      start: (kind) => startPlacement(kind),
+      confirm: () => { const r = confirmPlacement(); return r.ok ? { ok: true, id: r.entity.id } : { ok: false, reason: r.reason }; },
+      rotate: () => { placement.rotate(); return placement.rot; },
+      cancel: () => { endPlacement(); return true; },
+      view: () => structureView.stats(),
+    },
     deposits: (x, z, r = 60) => entities.queryRadius(x, z, r, 'deposit').map(({ e, d2 }) => ({ id: e.id, resource: e.resource, x: e.x, z: e.z, d: Math.sqrt(d2) })),
     pick: (clientX, clientY) => groundPick(clientX, clientY),
     tap: (clientX, clientY) => { handleTap({ x: clientX, y: clientY }); return true; },

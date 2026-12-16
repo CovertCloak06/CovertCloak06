@@ -81,6 +81,7 @@ Run a build with `python3 -m http.server --directory site` and open `/last-light
 | 2026-12-16 | The Frontier is 1024 m x 1024 m in 64 m chunks, generated from seed 20261216, with handcrafted landmarks, deposits, roads and contested zones placed by data. More regions plug in as more region files. |
 | 2026-12-16 | The six factions and all landmark names come from the brief and are preliminary; ChatGPT owns their final lore. |
 | 2026-12-16 | Squad command (RTS selection and orders) is paused; its design and review are in `design/squad-command.md` and it returns on the world build with combat. |
+| 2026-12-16 | Settlement trades must never form a loop that gains value: following any cycle of trades must leave you with less than you started with. Scrapjaw's crystal trade was lowered from 24 to 18 salvage to close a 1.28x salvage loop with Meridian Spire; `tests/world/economy.test.mjs` checks every cycle, so trade data from ChatGPT is checked the same way. |
 
 ## Requests
 

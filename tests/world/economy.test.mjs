@@ -135,3 +135,30 @@ test('donations: 20 of what the faction wants, worth REP.donate, never to locked
   assert.equal(inv.ferrite, 30);
   assert.equal(rep, 15 + REP.donate);
 });
+
+test('no trade loop makes resources from nothing: every cycle of settlement trades loses value', () => {
+  const region = read('regions/frontier.json');
+  const rate = new Map();                                 // 'from>to' -> the best rate any settlement offers
+  let multi = 0;
+  for (const l of region.landmarks) {
+    for (const t of (l.settlement && l.settlement.trades) || []) {
+      const give = Object.entries(t.give), get = Object.entries(t.get);
+      if (give.length !== 1 || get.length !== 1) { multi++; continue; }
+      const k = `${give[0][0]}>${get[0][0]}`;
+      rate.set(k, Math.max(rate.get(k) || 0, get[0][1] / give[0][1]));
+    }
+  }
+  assert.equal(multi, 0, 'every trade swaps one resource for one other (extend this check before adding mixed trades)');
+  assert.ok(rate.size >= 4, 'the Frontier has trades to check');
+  let best = 0, path = null;
+  const walk = (start, cur, prod, seen) => {
+    for (const next of RESOURCE_IDS) {
+      const r = rate.get(`${cur}>${next}`);
+      if (!r) continue;
+      if (next === start) { if (prod * r > best) { best = prod * r; path = [...seen, next]; } continue; }
+      if (!seen.includes(next)) walk(start, next, prod * r, [...seen, next]);
+    }
+  };
+  for (const s of RESOURCE_IDS) walk(s, s, 1, [s]);
+  assert.ok(best < 1, `the loop ${path && path.join(' -> ')} multiplies what you carry by ${best.toFixed(3)}`);
+});

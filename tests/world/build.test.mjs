@@ -12,6 +12,7 @@ import { emptyInventory, depositAmount } from '../../site/last-light/world/src/s
 import { prepareRegion } from '../../site/last-light/world/src/world/region.js';
 import { createTerrain } from '../../site/last-light/world/src/world/terrain.js';
 import { InteractionSystem } from '../../site/last-light/world/src/game/interact.js';
+import { BuildPlacement, PLACE_AHEAD, PLACE_ROT_STEP } from '../../site/last-light/world/src/game/placement.js';
 
 const DATA = new URL('../../site/last-light/world/data/', import.meta.url);
 const json = (p) => JSON.parse(readFileSync(new URL(p, DATA), 'utf8'));
@@ -263,4 +264,47 @@ test('interacting with structures: collect straight away, then the panel with di
   const b = console_.actions.find((a) => /^Build/.test(a.label));
   assert.ok(b);
   assert.equal(b.run().openBuild, true);
+});
+
+test('placement: the ghost stands ahead of the player, extractors snap, R turns it, E builds once', () => {
+  const { build, inv } = setup();
+  const p = new BuildPlacement({ build });
+  assert.equal(p.active, false);
+  assert.equal(p.update(0, 0, 0), null);
+  assert.equal(p.prompt(), null);
+  assert.equal(p.start('nope').ok, false);
+  assert.ok(p.start('beacon').ok);
+  assert.match(p.prompt().text, /look for a spot/);
+  const br = build.def('beacon').radius;
+  // facing north (yaw pi) from the spawn: the ghost is ahead, and too close to the colony
+  const s = p.update(0, 30, Math.PI);
+  assert.ok(Math.abs(s.x) < 1e-9 && Math.abs(s.z - (30 - (br + PLACE_AHEAD))) < 1e-9, `${s.x}, ${s.z}`);
+  assert.equal(s.ok, false);
+  assert.match(p.prompt().text, /^Claim beacon: /);
+  p.rotate(); p.rotate(-1); p.rotate();
+  assert.ok(Math.abs(p.rot - PLACE_ROT_STEP) < 1e-9);
+  assert.equal(p.confirm().ok, false, 'a refused spot builds nothing');
+  assert.equal(p.active, true, 'and placement stays on');
+  rich(inv);
+  const spot = beaconSpot(build);
+  const s2 = p.update(spot.x, spot.z - (br + PLACE_AHEAD), 0);   // facing +z, the ghost lands on the spot
+  assert.ok(s2.ok, s2.reason);
+  assert.equal(p.prompt().text, 'Build Claim beacon');
+  const r = p.confirm();
+  assert.ok(r.ok, r.reason);
+  assert.ok(Math.abs(r.entity.rot - PLACE_ROT_STEP) < 1e-9);
+  assert.equal(p.active, false, 'placement ends after building');
+  // an extractor snaps onto the deposit it would work, even 2 m off
+  const dep = region.deposits.find((d) => build.check('extractor', d.x, d.z).ok);
+  assert.ok(dep, 'some authored deposit takes an extractor');
+  p.start('extractor');
+  const er = build.def('extractor').radius;
+  const s3 = p.update(dep.x - 2, dep.z - (er + PLACE_AHEAD), 0);
+  assert.equal(s3.x, dep.x);
+  assert.equal(s3.z, dep.z);
+  assert.equal(s3.depositId, dep.id);
+  assert.ok(s3.ok, s3.reason);
+  assert.equal(p.cancel(), true);
+  assert.equal(p.cancel(), false);
+  assert.equal(p.confirm().ok, false);
 });

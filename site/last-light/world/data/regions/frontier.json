@@ -78,7 +78,7 @@
       "discoverRadius": 130,
       "settlement": {
         "strength": 0.75, "radius": 150, "production": { "salvage": 4 },
-        "trades": [ { "give": { "ferrite": 15 }, "get": { "salvage": 20 } }, { "give": { "crystal": 6 }, "get": { "salvage": 24 } } ]
+        "trades": [ { "give": { "ferrite": 15 }, "get": { "salvage": 20 } }, { "give": { "crystal": 6 }, "get": { "salvage": 18 } } ]
       },
       "desc": "A Forsaken scrap town built from the hulls of the first landing barges."
     },
