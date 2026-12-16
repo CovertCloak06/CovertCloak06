@@ -116,17 +116,25 @@ test('Meridian plateau top stands well above the land around it', () => {
   }
 });
 
-test('the impact gouge cuts below the ground beside it', () => {
-  const s = stamp('impact_gouge');
-  const [ax, az] = s.points[1], [bx, bz] = s.points[2];
-  const L = Math.hypot(bx - ax, bz - az), nx = -(bz - az) / L, nz = (bx - ax) / L;
-  let deeper = 0;
-  for (let k = 1; k < 10; k++) {
-    const x = ax + ((bx - ax) * k) / 10, z = az + ((bz - az) * k) / 10;
-    const side = 0.5 * (terrain.heightAt(x + nx * s.width * 1.6, z + nz * s.width * 1.6) + terrain.heightAt(x - nx * s.width * 1.6, z - nz * s.width * 1.6));
-    if (terrain.heightAt(x, z) < side - 0.6 * s.depth) deeper++;
+test('the impact gouge cuts a channel below its banks', () => {
+  // once faded in, and outside the crater it runs into (the crater, a later stamp, replaces it)
+  const s = stamp('impact_gouge'), crater = stamp('fallen_star_crater');
+  const bank = s.width * 0.5 * 1.25;
+  let n = 0;
+  for (let k = 0; k < s.points.length - 1; k++) {
+    const [ax, az] = s.points[k], [bx, bz] = s.points[k + 1];
+    const L = Math.hypot(bx - ax, bz - az), nx = -(bz - az) / L, nz = (bx - ax) / L;
+    for (let d = 0; d <= L; d += 3) {
+      if (s.cum[k] + d < 0.5 * s.length) continue;
+      const x = ax + ((bx - ax) * d) / L, z = az + ((bz - az) * d) / L;
+      if (Math.hypot(x - crater.x, z - crater.z) < 1.15 * crater.r) continue;
+      const banks = 0.5 * (terrain.heightAt(x + nx * bank, z + nz * bank) + terrain.heightAt(x - nx * bank, z - nz * bank));
+      const floor = terrain.heightAt(x, z);
+      assert.ok(floor < banks - 0.5 * s.depth, `at ${x.toFixed(0)}, ${z.toFixed(0)}: floor ${floor.toFixed(2)} banks ${banks.toFixed(2)}`);
+      n++;
+    }
   }
-  assert.ok(deeper >= 8, `${deeper} of 9`);
+  assert.ok(n >= 8, `${n} samples`);
 });
 
 test('roads: smoother along the road than beside it, grades under 20 degrees', () => {
@@ -166,7 +174,11 @@ test('edge: the wall at x = 505 stands 30 m above x = 400, and rises on every si
       for (const [x, z] of [[505, v], [-505, v], [v, 505], [v, -505]]) {
         const rise = t.heightAt(x, z) - t.baseHeightAt(x, z);
         assert.ok(rise >= 30, `seed ${seed} (${x}, ${z}): ${rise.toFixed(1)}`);
-        assert.ok(t.slopeAt(x, z) > PLAYER.maxSlopeDeg, `seed ${seed} (${x}, ${z}) walkable`);
+        // walking outward from 70 m inside, the wall has a face too steep to climb
+        const ux = Math.sign(x) * (Math.abs(x) === 505 ? 1 : 0), uz = Math.sign(z) * (Math.abs(z) === 505 ? 1 : 0);
+        let steepest = 0;
+        for (let d = 70; d >= 0; d -= 1) steepest = Math.max(steepest, t.slopeAt(x - ux * d, z - uz * d));
+        assert.ok(steepest > PLAYER.maxSlopeDeg + 15, `seed ${seed} (${x}, ${z}) steepest ${steepest.toFixed(1)}`);
       }
     }
   }

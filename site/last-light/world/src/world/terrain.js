@@ -49,7 +49,7 @@ export const TERRAIN_PARAMS = Object.freeze({
   crater: { floor: 0.3, in0: 0.78, in1: 1.12, rim0: 0.72, rimPeak: 1.04, rimVar: 0.3, rimFreq: 1 / 25, ring: 12 },
   // plateaus: caprock cliff below a wobbling rim, then a concave talus (1 - smoothstep(u^power))
   plateau: { power: 0.6, wobble: 0.07, wobbleFreq: 1 / 28 },
-  trench: { floor: 0.35, wall: 1.15, lip: 0.28, lip0: 0.8, lipPeak: 1.25, fade: 0.45, gradeDeg: 20 },
+  trench: { floor: 0.35, wall: 1.15, lip: 0.28, lip0: 0.8, lipPeak: 1.25, fade: 0.45, gradeDeg: 20, erode: 16 },
   // roads
   road: { spacing: 1, taps: [0, -8, 8, -16, 16], gradeDeg: 14, sink: 0.15, causeway: 0.3, padHold: 6, edgeIn: 0.6, edgeOut: 0.9, clear: 1.5, color: '#2e2a26', tint: 0.85 },
   padClear: 0.3,                              // share of a pad's falloff kept clear of scatter beyond its radius
@@ -102,6 +102,25 @@ function gradeLimit(prof, step, grade) {
   return prof;
 }
 
+// The largest profile below `prof` whose slope stays within `grade` (rise per metre).
+function gradeBelow(prof, step, grade) {
+  const n = prof.length, g = grade * step;
+  for (let k = 1; k < n; k++) prof[k] = Math.min(prof[k], prof[k - 1] + g);
+  for (let k = n - 2; k >= 0; k--) prof[k] = Math.min(prof[k], prof[k + 1] + g);
+  return prof;
+}
+
+// Minimum of a profile over +-reach metres.
+function minAlong(c, step, reach) {
+  const n = c.length, w = Math.round(reach / step), out = new Float64Array(n);
+  for (let k = 0; k < n; k++) {
+    let m = Infinity;
+    for (let j = Math.max(0, k - w); j <= Math.min(n - 1, k + w); j++) if (c[j] < m) m = c[j];
+    out[k] = m;
+  }
+  return out;
+}
+
 // Clamps a grade-limited profile into the band that still meets every pinned sample within `grade`, then
 // sets the pinned samples exactly. The band edges are grade-limited, so the result stays within the grade
 // wherever the pins are mutually reachable.
@@ -133,9 +152,9 @@ function pinProfile(prof, pinned, target, step, grade) {
  *   has a walkable route (`terrain.passes`).
  * - Craters replace the ground inside the rim with a bowl measured down from the mean ground level on the
  *   rim circle (a basin among ridges gets a floor), plus a raised, slightly irregular rim.
- * - Trenches cut a channel `depth` below the smoothed centreline (5-tap average, grade-limited to 20
- *   degrees), with raised lips, fading in over the first 45 % of their length, so they read even through
- *   ridges.
+ * - Trenches cut a channel at least `depth` below the ground along their centreline: the floor follows the
+ *   lowest ground within 16 m (then the road smoothing and a 20 degree grade limit from below), so the
+ *   channel notches through ridges; raised lips; it fades in over the first 45 % of its length.
  * - Roads follow the same kind of centreline profile, grade-limited to 14 degrees, kept above the liquid
  *   (causeways), pinned to pad heights inside pads and to the ground at both ends (still within the
  *   grade), sunk 0.15 m outside pads; inside a pad's radius the pad wins.
@@ -596,8 +615,10 @@ export function createTerrain({ seed, region } = {}) {
       }
       rimLevel[o] = sum / CRA.ring;
     } else if (s.tid === TID.trench) {
+      // the floor never rises above the ground nearby (minimum over +-16 m, the road smoothing, then the
+      // largest profile below that within the grade), so the gouge notches through ridges
       const { c, step } = sampleCentreline(s.points, s.cum, s.length, o, RP.spacing, false);
-      const prof = gradeLimit(smoothAlong(c, step), step, Math.tan(TRE.gradeDeg * DEG));
+      const prof = gradeBelow(smoothAlong(minAlong(c, step, TRE.erode), step), step, Math.tan(TRE.gradeDeg * DEG));
       for (let k = 0; k < prof.length; k++) prof[k] -= s.depth;
       profile[o] = prof;
       profStep[o] = step;
