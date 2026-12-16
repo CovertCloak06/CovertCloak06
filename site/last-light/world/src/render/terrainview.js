@@ -590,26 +590,47 @@ export class FarTerrain {
     const nx = Math.max(1, Math.round((b.maxX - b.minX + 2 * FAR_PAD) / spacing));
     const nz = Math.max(1, Math.round((b.maxZ - b.minZ + 2 * FAR_PAD) / spacing));
     const sx = (b.maxX - b.minX + 2 * FAR_PAD) / nx, sz = (b.maxZ - b.minZ + 2 * FAR_PAD) / nz;
-    const W3 = nx + 3;
-    const H = new Float32Array(W3 * (nz + 3));
-    for (let r = 0; r < nz + 3; r++) {
-      const z = z0 + (r - 1) * sz;
-      for (let q = 0; q < W3; q++) H[r * W3 + q] = t.heightAt(x0 + (q - 1) * sx, z);
+    // Heights on a grid at half the spacing, one far cell of ring around the mesh; the far vertices sit on
+    // every second sample.
+    const S = FAR_SUB;
+    const fW = nx * S + 1 + 2 * S, fH = nz * S + 1 + 2 * S;
+    const F = new Float32Array(fW * fH);
+    for (let r = 0; r < fH; r++) {
+      const z = z0 + (r - S) * (sz / S);
+      for (let q = 0; q < fW; q++) F[r * fW + q] = t.heightAt(x0 + (q - S) * (sx / S), z);
+    }
+    // Each vertex takes the lowest sample of the four cells around it (a separable min filter), so the
+    // coarse triangles stay under the real ground even where they bridge a valley or the foot of a cliff:
+    // where the far mesh meets a detailed chunk its edge is then always below the chunk's, and no gap can
+    // open toward a camera in the detailed area.
+    const nv = (nx + 1) * (nz + 1);
+    const rowMin = new Float32Array(fH * (nx + 1));
+    for (let r = 0; r < fH; r++) {
+      for (let i = 0; i <= nx; i++) {
+        const o = r * fW + (i + 1) * S;
+        let m = F[o - S];
+        for (let k = 1 - S; k <= S; k++) if (F[o + k] < m) m = F[o + k];
+        rowMin[r * (nx + 1) + i] = m;
+      }
     }
     const L = t.liquidLevel;
-    const nv = (nx + 1) * (nz + 1);
     const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), col = new Float32Array(nv * 3), uv = new Float32Array(nv * 2);
     const c = [0, 0, 0];
     let hmin = Infinity, hmax = -Infinity;
     for (let j = 0; j <= nz; j++) {
       for (let i = 0; i <= nx; i++) {
-        const g = (j + 1) * W3 + (i + 1);
-        const h = H[g];
-        const dx = (H[g + 1] - H[g - 1]) / (2 * sx), dz = (H[g + W3] - H[g - W3]) / (2 * sz);
+        const g = ((j + 1) * fW + (i + 1)) * S;   // this vertex in the fine grid
+        const h = F[g];
+        const dx = (F[g + S] - F[g - S]) / (2 * sx), dz = (F[g + S * fW] - F[g - S * fW]) / (2 * sz);
         const g2 = dx * dx + dz * dz, il = 1 / Math.sqrt(1 + g2);
         const x = x0 + i * sx, z = z0 + j * sz;
-        let hf = h - FAR_DROP;
-        if (L !== null && L !== undefined && h > L) hf = Math.max(hf, L + Math.min(0.05, (h - L) * 0.5));
+        let lo = Infinity;
+        for (let r = (j + 1) * S - S; r <= (j + 1) * S + S; r++) {
+          const m = rowMin[r * (nx + 1) + i];
+          if (m < lo) lo = m;
+        }
+        let hf = lo - FAR_DROP;
+        if (L !== null && L !== undefined && lo > L) hf = Math.max(hf, L + Math.min(0.05, (lo - L) * 0.5));
         t.colorAt(x, z, h, Math.atan(Math.sqrt(g2)) / DEG, c);
         const v = j * (nx + 1) + i, v3 = v * 3;
         pos[v3] = x; pos[v3 + 1] = hf; pos[v3 + 2] = z;
