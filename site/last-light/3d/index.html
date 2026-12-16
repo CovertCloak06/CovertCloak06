@@ -1,0 +1,391 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#07090c">
+<title>Last Light: 3D colony prototype</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --bg: #07090c;
+    --panel: rgba(12, 14, 18, 0.84);
+    --panel-2: rgba(22, 20, 18, 0.9);
+    --edge: rgba(255, 166, 77, 0.26);
+    --edge-strong: rgba(255, 166, 77, 0.55);
+    --amber: #ffa94d;
+    --amber-2: #ff8a2a;
+    --text: #ece3d3;
+    --muted: #a29884;
+    --red: #ff4b3a;
+    --red-2: #b81e12;
+    --green: #6fe39a;
+    --cyan: #6be4ee;
+    --font: "Segoe UI", Roboto, "Helvetica Neue", Arial, "DejaVu Sans", sans-serif;
+    --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font-family: var(--font); }
+  body { -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
+  #scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: none; }
+  #hud { position: fixed; inset: 0; pointer-events: none; z-index: 2; }
+  #hud button { font-family: var(--font); }
+
+  /* ---------- Top bar ---------- */
+  #topbar {
+    position: absolute; left: 0; right: 0; top: 0;
+    display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+    padding: calc(8px + env(safe-area-inset-top)) 14px 8px;
+    background: linear-gradient(180deg, rgba(7, 9, 12, 0.94), rgba(7, 9, 12, 0.72));
+    border-bottom: 1px solid var(--edge);
+    box-shadow: 0 1px 0 rgba(255, 140, 40, 0.08), 0 8px 24px rgba(0, 0, 0, 0.35);
+  }
+  .brand { display: flex; align-items: center; gap: 9px; white-space: nowrap; }
+  .brand svg { width: 26px; height: 26px; flex: none; filter: drop-shadow(0 0 6px rgba(255, 150, 60, 0.45)); }
+  .brand .name { font-weight: 800; letter-spacing: 0.26em; font-size: 16px; color: #f6ead6; }
+  .badge {
+    font-size: 9.5px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--amber);
+    border: 1px dashed rgba(255, 169, 77, 0.6); border-radius: 4px; padding: 2px 6px; background: rgba(255, 150, 60, 0.07);
+  }
+  .res { display: flex; gap: 8px; flex: 1 1 auto; justify-content: center; flex-wrap: nowrap; }
+  .pill {
+    display: flex; align-items: center; gap: 7px; min-width: 104px;
+    padding: 4px 10px 4px 6px; border-radius: 7px;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.015));
+    border: 1px solid rgba(255, 170, 90, 0.2);
+  }
+  .pill svg { width: 22px; height: 22px; flex: none; }
+  .pill .meta { display: flex; flex-direction: column; line-height: 1.05; }
+  .pill .lbl { font-size: 9.5px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+  .pill .val { font-weight: 700; font-size: 15px; font-variant-numeric: tabular-nums; color: #f8efe0; }
+  .pill .rate { font-size: 10px; color: var(--green); font-variant-numeric: tabular-nums; margin-left: auto; padding-left: 4px; opacity: 0.85; }
+  .pill.bump { animation: bump 0.5s ease-out; }
+  @keyframes bump { 0% { box-shadow: 0 0 0 rgba(255, 190, 90, 0); } 30% { box-shadow: 0 0 14px rgba(255, 190, 90, 0.65); } 100% { box-shadow: 0 0 0 rgba(255, 190, 90, 0); } }
+  .clock { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .clock .c1 { font-size: 12px; letter-spacing: 0.14em; color: var(--text); font-weight: 600; }
+  .clock .c2 { font-size: 11px; letter-spacing: 0.1em; color: var(--muted); }
+  .clock .c2.warn { color: var(--red); font-weight: 700; }
+
+  /* ---------- Unit frames ---------- */
+  /* --hud-top is the top bar's bottom edge, kept current by main.js, so panels never slide under a wrapped bar */
+  #frames { position: absolute; left: 12px; top: max(74px, calc(var(--hud-top, 0px) + 10px)); display: flex; gap: 10px; align-items: flex-start; }
+  /* HUD panels absorb clicks (they used to fall through to the 3D pick and move Vara) */
+  #topbar, #frames, .uframe { pointer-events: auto; }
+  .uframe { cursor: pointer; }
+  .uframe {
+    width: 210px; padding: 7px 9px 8px; border-radius: 8px;
+    background: var(--panel); border: 1px solid var(--edge);
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+  }
+  .uframe .row { display: flex; align-items: center; gap: 7px; }
+  .uframe .nm { font-weight: 700; letter-spacing: 0.08em; font-size: 13px; }
+  .uframe .tag { margin-left: auto; font-size: 9.5px; letter-spacing: 0.14em; color: var(--muted); text-transform: uppercase; }
+  .uframe .bar { position: relative; height: 12px; margin-top: 6px; border-radius: 3px; background: rgba(0, 0, 0, 0.6); border: 1px solid rgba(0, 0, 0, 0.85); overflow: hidden; }
+  .uframe .fill { position: absolute; inset: 0; transform-origin: 0 50%; background: linear-gradient(180deg, #8af0ad, #2f9e5a); }
+  .uframe .bar span { position: absolute; inset: 0; font-size: 9.5px; line-height: 11px; text-align: center; font-weight: 700; color: #fff; text-shadow: 0 1px 2px #000; font-variant-numeric: tabular-nums; }
+  .uframe.target { border-color: rgba(255, 80, 60, 0.55); }
+  .uframe.target .nm { color: #ff7a66; }
+  .uframe.target .fill { background: linear-gradient(180deg, #ff7a5a, #a82012); }
+  .uframe.building .nm { color: var(--amber); }
+  .uframe.building .fill { background: linear-gradient(180deg, #ffc27a, #c76a12); }
+  .dot { width: 9px; height: 9px; transform: rotate(45deg); background: var(--amber); box-shadow: 0 0 6px var(--amber); flex: none; }
+  .uframe.target .dot { background: var(--red); box-shadow: 0 0 6px var(--red); }
+
+  /* ---------- Alert banner (text only, just under the top bar, so it never covers the approach) ---------- */
+  #alert {
+    position: absolute; left: 50%; top: calc(var(--hud-top, 56px) + 12px); transform: translate(-50%, -8px) scale(1);
+    text-align: center; opacity: 0; transition: opacity 0.35s, transform 0.35s; pointer-events: none;
+    padding: 0 12px;
+  }
+  #alert.show { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  #alert.shrink { transform: translate(-50%, -14px) scale(0.6); }
+  #alert .t { font-size: 24px; font-weight: 900; letter-spacing: 0.3em; color: #ff5a44; text-shadow: 0 0 14px rgba(255, 60, 30, 0.85), 0 1px 3px #000, 0 0 2px #000; white-space: nowrap; }
+  #alert .s { margin-top: 3px; font-size: 11.5px; letter-spacing: 0.14em; color: #ffd2c4; text-transform: uppercase; text-shadow: 0 1px 3px #000, 0 0 6px #000; }
+  #alert.show.danger .t { animation: blink 0.9s steps(2, start) infinite; }
+  @keyframes blink { 50% { opacity: 0.55; } }
+  #alert.good .t { color: #ffc46a; text-shadow: 0 0 14px rgba(255, 170, 60, 0.8), 0 1px 3px #000; }
+  #alert.good .s { color: #ffe9c6; }
+  /* persistent raid status chip (the alert shrinks into it) */
+  #raid-chip {
+    position: absolute; left: 50%; top: calc(var(--hud-top, 56px) + 10px); transform: translateX(-50%); pointer-events: none;
+    display: none; align-items: center; gap: 7px; padding: 4px 11px; border-radius: 999px; white-space: nowrap;
+    font-size: 11px; font-weight: 800; letter-spacing: 0.18em; color: #ffb3a4; text-transform: uppercase;
+    background: rgba(30, 6, 4, 0.62); border: 1px solid rgba(255, 80, 60, 0.5); box-shadow: 0 0 14px rgba(255, 40, 20, 0.25);
+  }
+  #raid-chip.on { display: inline-flex; }
+  #raid-chip i { width: 7px; height: 7px; border-radius: 50%; background: #ff4a32; box-shadow: 0 0 6px #ff2a10; animation: blink 0.9s steps(2, start) infinite; }
+  /* edge arrows toward off-screen raiders */
+  #edge-arrows { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 0; }
+  #edge-arrows .ea {
+    position: absolute; left: 0; top: 0; width: 0; height: 0; display: none;
+    border-left: 9px solid transparent; border-right: 9px solid transparent; border-bottom: 15px solid #ff4b34;
+    filter: drop-shadow(0 0 4px rgba(255, 40, 20, 0.9)) drop-shadow(0 1px 1px #000);
+  }
+
+  /* ---------- Nameplates & floating text ---------- */
+  #plates, #floaters { position: absolute; inset: 0; overflow: hidden; z-index: 0; }
+  /* HUD panels always paint above world-space nameplates and floating text */
+  #topbar, #frames, #alert, #raid-chip, #card, #hint, #raid-btn { z-index: 1; }
+  .np {
+    position: absolute; left: 0; top: 0; will-change: transform; text-align: center; white-space: nowrap; transform-origin: 50% 100%;
+    font-size: 11px; font-weight: 700; letter-spacing: 0.05em; color: #efe6d6;
+    text-shadow: 0 1px 2px #000, 0 0 3px #000;
+  }
+  .np .bar { width: 58px; height: 5px; margin: 2px auto 0; background: rgba(0, 0, 0, 0.7); border: 1px solid rgba(0, 0, 0, 0.9); border-radius: 2px; overflow: hidden; }
+  .np .fill { height: 100%; transform-origin: 0 50%; background: #58d483; }
+  .np.hero { color: #ffd08a; }
+  .np.hero .fill { background: #6fe39a; }
+  .np.raider { color: #ff7462; }
+  .np.raider .fill { background: #e8432c; }
+  .np.raider.sel { color: #fff; }
+  .np.raider.sel .bar { width: 72px; height: 7px; border-color: #ff6a50; box-shadow: 0 0 8px rgba(255, 70, 40, 0.8); }
+  .np.raider.sel::before { content: "\25BC"; display: block; font-size: 10px; color: #ff4b3a; text-shadow: 0 0 6px #ff2a10; }
+  /* the Conqueror: a bigger name and a long boss bar */
+  .np.raider.boss { font-size: 13px; letter-spacing: 0.1em; color: #ff8a5c; }
+  .np.raider.boss .bar { width: 96px; height: 7px; border-color: rgba(120, 20, 8, 0.95); }
+  .np.raider.boss .fill { background: linear-gradient(90deg, #d8311c, #ff7a32); }
+  .np.raider.boss.sel .bar { width: 112px; height: 8px; }
+  .np.bld { color: #ffc77f; font-size: 10.5px; }
+  .np.bld .bar { width: 76px; }
+  .np.bld .fill { background: #ffae4a; }
+  .np.down { color: #9b9b9b; }
+  .ft {
+    position: absolute; left: 0; top: 0; will-change: transform, opacity; white-space: nowrap;
+    font-weight: 900; font-size: 15px; text-shadow: 0 1px 2px #000, 0 0 4px #000; color: #ffd66b;
+  }
+  .ft.dmg { color: #ff5a44; }
+  .ft.hdmg { color: #ffb08a; font-size: 13px; }
+  .ft.loot { color: #ffd66b; font-size: 13px; }
+  .ft.good { color: #8ff0b0; font-size: 13px; }
+
+  /* ---------- Building card ---------- */
+  #card {
+    position: absolute; right: 14px; top: max(76px, calc(var(--hud-top, 0px) + 12px)); width: 300px; pointer-events: auto;
+    background: var(--panel-2); border: 1px solid var(--edge-strong); border-radius: 10px;
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 200, 140, 0.08);
+    padding: 12px 14px 14px; transform: translateX(16px); opacity: 0; visibility: hidden;
+    transition: opacity 0.2s, transform 0.2s, visibility 0.2s;
+  }
+  #card.open { opacity: 1; transform: none; visibility: visible; }
+  #card .hd { display: flex; align-items: center; gap: 8px; }
+  #card .ttl { font-size: 16px; font-weight: 800; letter-spacing: 0.06em; color: #fbefdb; }
+  #card .lvl { font-size: 10px; letter-spacing: 0.14em; color: #1b1206; background: var(--amber); border-radius: 4px; padding: 2px 6px; font-weight: 800; }
+  #card .x { margin-left: auto; width: 28px; height: 28px; border-radius: 6px; border: 1px solid var(--edge); background: rgba(255, 255, 255, 0.04); color: var(--text); font-size: 16px; line-height: 1; cursor: pointer; }
+  #card .x:hover { background: rgba(255, 160, 80, 0.12); }
+  #card .hpbar { position: relative; height: 14px; margin: 10px 0 8px; border-radius: 3px; background: rgba(0, 0, 0, 0.6); border: 1px solid rgba(0, 0, 0, 0.9); overflow: hidden; }
+  #card .hpbar .fill { position: absolute; inset: 0; transform-origin: 0 50%; background: linear-gradient(180deg, #ffc27a, #c76a12); }
+  #card .hpbar span { position: absolute; inset: 0; text-align: center; font-size: 10px; line-height: 12px; font-weight: 700; text-shadow: 0 1px 2px #000; font-variant-numeric: tabular-nums; }
+  #card .desc { font-size: 12.5px; line-height: 1.45; color: #d8cfbf; margin: 0 0 8px; }
+  #card .stats { font-size: 11.5px; color: var(--muted); margin: 0 0 12px; display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; }
+  #card .stats b { color: #f3e4c8; font-weight: 600; }
+  #card .status-off { color: var(--red); font-weight: 700; }
+  #card .up {
+    width: 100%; padding: 10px 12px; border-radius: 7px; cursor: pointer; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; font-size: 12px;
+    color: #1d1205; background: linear-gradient(180deg, #ffc072, #f28a24); border: 1px solid #ffd49b;
+    box-shadow: 0 0 18px rgba(255, 150, 50, 0.25);
+  }
+  #card .up:disabled { cursor: not-allowed; color: #6e6152; background: rgba(255, 255, 255, 0.06); border-color: rgba(255, 255, 255, 0.12); box-shadow: none; }
+  #card .up .cost { font-weight: 700; letter-spacing: 0.04em; }
+
+  /* ---------- Controls hint ---------- */
+  #hint { position: absolute; left: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); pointer-events: auto; max-width: min(330px, 70vw); }
+  #hint-toggle {
+    display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 6px; cursor: pointer;
+    background: var(--panel); border: 1px solid var(--edge); color: var(--text); font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 700;
+  }
+  #hint-body { margin-top: 6px; padding: 9px 11px; border-radius: 8px; background: var(--panel); border: 1px solid var(--edge); font-size: 11.5px; line-height: 1.65; color: #d9d0c0; }
+  #hint.collapsed #hint-body { display: none; }
+  #hint kbd { font-family: var(--mono); font-size: 10.5px; padding: 0 4px; border-radius: 3px; border: 1px solid rgba(255, 190, 120, 0.35); background: rgba(255, 255, 255, 0.05); color: #ffd9ab; }
+  #hint .mode { color: var(--amber); font-weight: 700; }
+  .touch-only { display: none; }
+  body.touch .touch-only { display: block; }
+  body.touch .mouse-only { display: none; }
+
+  /* ---------- Raid button ---------- */
+  #raid-btn {
+    position: absolute; right: 14px; bottom: calc(14px + env(safe-area-inset-bottom)); pointer-events: auto; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 8px; padding: 11px 16px; border-radius: 8px;
+    font-size: 12.5px; font-weight: 900; letter-spacing: 0.16em; text-transform: uppercase; color: #fff3ec;
+    background: linear-gradient(180deg, #d8402a, #8a160c); border: 1px solid #ff8a6a;
+    box-shadow: 0 0 22px rgba(255, 60, 30, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  }
+  #raid-btn:hover { filter: brightness(1.12); }
+  #raid-btn:disabled { cursor: not-allowed; filter: grayscale(0.7) brightness(0.7); }
+  #raid-btn:active { transform: translateY(1px); }
+  #raid-btn svg { width: 16px; height: 16px; }
+
+  /* ---------- Loading ---------- */
+  #loading {
+    position: fixed; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+    background: radial-gradient(ellipse at 50% 60%, #1a1410 0%, #07090c 70%); transition: opacity 0.6s;
+  }
+  #loading.done { opacity: 0; pointer-events: none; }
+  #loading .lg { display: flex; align-items: center; gap: 12px; }
+  #loading .lg svg { width: 42px; height: 42px; filter: drop-shadow(0 0 10px rgba(255, 150, 60, 0.6)); }
+  #loading .lg span { font-size: 26px; font-weight: 900; letter-spacing: 0.32em; color: #f6ead6; }
+  #loading .msg { font-size: 12px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--muted); }
+  #loading .track { width: min(320px, 70vw); height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.08); overflow: hidden; }
+  #loading .track div { height: 100%; width: 0%; background: linear-gradient(90deg, #ff8a2a, #ffc46a); box-shadow: 0 0 10px #ff9a40; transition: width 0.3s; }
+  #loading.error .msg { color: var(--red); }
+
+  /* ---------- Mid widths: drop per-second rates so the bar stays on one row; if it still wraps,
+     wrap it tidily (brand + clock, then resources) ---------- */
+  @media (max-width: 1180px) {
+    .pill { min-width: 0; }
+    .pill .rate { display: none; }
+    /* the centred alert and raid chip would run into the unit frames: drop them below */
+    #alert { top: calc(var(--hud-top, 56px) + 70px); }
+    #raid-chip { top: calc(var(--hud-top, 56px) + 68px); }
+  }
+  @media (min-width: 761px) and (max-width: 940px) {
+    .clock { margin-left: auto; }
+    .res { order: 3; flex-basis: 100%; }
+  }
+
+  /* ---------- Small screens / touch ---------- */
+  @media (max-width: 760px) {
+    #topbar { gap: 6px 10px; padding: calc(6px + env(safe-area-inset-top)) 10px 7px; }
+    .brand .name { font-size: 14px; letter-spacing: 0.22em; }
+    .brand svg { width: 22px; height: 22px; }
+    .clock { margin-left: auto; }
+    .res { order: 3; flex-basis: 100%; gap: 5px; justify-content: space-between; }
+    .pill { min-width: 0; flex: 1 1 0; padding: 3px 6px 3px 4px; gap: 5px; }
+    .pill svg { width: 18px; height: 18px; }
+    .pill .val { font-size: 13px; }
+    .pill .lbl { font-size: 8.5px; letter-spacing: 0.1em; }
+    .pill .rate { display: none; }
+    #frames { top: max(92px, calc(var(--hud-top, 0px) + 8px)); left: 8px; gap: 6px; }
+    .uframe { width: 168px; padding: 5px 7px 6px; }
+    .uframe .nm { font-size: 11.5px; }
+    #alert { width: max-content; max-width: 94vw; }
+    #alert .t { font-size: 18px; letter-spacing: 0.2em; }
+    #alert .s { font-size: 10.5px; }
+    #card { left: 8px; right: 8px; width: auto; top: auto; bottom: calc(66px + env(safe-area-inset-bottom)); transform: translateY(16px); max-height: 52vh; overflow: auto; }
+    #raid-btn { padding: 10px 12px; font-size: 11px; letter-spacing: 0.12em; right: 10px; }
+    #hint { left: 8px; }
+  }
+  @media (max-width: 420px) {
+    .badge { display: none; }
+    .clock .c1 { font-size: 11px; }
+    .clock .c2 { font-size: 10px; }
+  }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<canvas id="scene" tabindex="0" aria-label="Last Light colony, 3D view"></canvas>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-emblem" viewBox="0 0 32 32">
+      <path d="M5 12 L16 4 L27 12" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linejoin="miter"/>
+      <path d="M5 19 L16 11 L27 19" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linejoin="miter"/>
+      <path d="M5 26 L16 18 L27 26" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linejoin="miter"/>
+    </symbol>
+    <symbol id="i-scrap" viewBox="0 0 24 24">
+      <path fill="#8e959e" d="M10.3 2h3.4l.5 2.4a8 8 0 0 1 2 .9l2.1-1.3 2.4 2.4-1.3 2.1c.4.6.7 1.3.9 2l2.4.5v3.4l-2.4.5a8 8 0 0 1-.9 2l1.3 2.1-2.4 2.4-2.1-1.3c-.6.4-1.3.7-2 .9l-.5 2.4h-3.4l-.5-2.4a8 8 0 0 1-2-.9l-2.1 1.3-2.4-2.4 1.3-2.1a8 8 0 0 1-.9-2L2 13.7v-3.4l2.4-.5c.2-.7.5-1.4.9-2L4 5.7l2.4-2.4 2.1 1.3c.6-.4 1.3-.7 2-.9z"/>
+      <circle cx="12" cy="12" r="3.6" fill="#22262b"/>
+      <path d="M15.5 7.5l2 1" stroke="#c0703a" stroke-width="1.6" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="i-fuel" viewBox="0 0 24 24">
+      <path fill="#a5321f" d="M6 5h9l3 3v12.5a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 4 20.5V7a2 2 0 0 1 2-2z"/>
+      <path fill="#6a1a10" d="M8 2h5v3H8z"/>
+      <rect x="7" y="9" width="3.2" height="9" rx="1" fill="#ffb347"/>
+      <path d="M12 17l6-3M12 20l6-3" stroke="#f2c230" stroke-width="1.4"/>
+    </symbol>
+    <symbol id="i-rations" viewBox="0 0 24 24">
+      <rect x="3" y="6" width="18" height="13" rx="2.2" fill="#8a7458"/>
+      <rect x="3" y="9" width="18" height="6" fill="#a8301f"/>
+      <ellipse cx="12" cy="6" rx="9" ry="2" fill="#b9a789"/>
+      <path d="M6 15.5l2 3M9.5 15.5l2 3M13 15.5l2 3M16.5 15.5l2 3" stroke="#f0c53a" stroke-width="1.2"/>
+      <path d="M8 12h8" stroke="#f3e7d2" stroke-width="1.3"/>
+    </symbol>
+    <symbol id="i-crystals" viewBox="0 0 24 24">
+      <path fill="#6be4ee" d="M11 2l4 7-3 13-5-12z"/>
+      <path fill="#9a6bff" d="M15 9l5-3 1 8-7 8z"/>
+      <path fill="#3fb3c8" d="M7 10l-4 3 4 8 5 1z"/>
+      <path fill="#d7fbff" opacity=".7" d="M11 2l1 8-5 0z"/>
+    </symbol>
+    <symbol id="i-warn" viewBox="0 0 24 24">
+      <path d="M12 2.5 22.5 21h-21z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/>
+      <path d="M12 9v6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+      <circle cx="12" cy="18" r="1.4" fill="currentColor"/>
+    </symbol>
+  </defs>
+</svg>
+
+<div id="hud">
+  <header id="topbar">
+    <div class="brand">
+      <svg style="color:#ffa94d"><use href="#i-emblem"/></svg>
+      <span class="name">LAST LIGHT</span>
+      <span class="badge">prototype</span>
+    </div>
+    <div class="res">
+      <div class="pill" id="p-scrap"><svg><use href="#i-scrap"/></svg><div class="meta"><span class="lbl">Scrap</span><span class="val" id="r-scrap">0</span></div><span class="rate" id="rr-scrap"></span></div>
+      <div class="pill" id="p-fuel"><svg><use href="#i-fuel"/></svg><div class="meta"><span class="lbl">Fuel</span><span class="val" id="r-fuel">0</span></div><span class="rate" id="rr-fuel"></span></div>
+      <div class="pill" id="p-rations"><svg><use href="#i-rations"/></svg><div class="meta"><span class="lbl">Rations</span><span class="val" id="r-rations">0</span></div><span class="rate" id="rr-rations"></span></div>
+      <div class="pill" id="p-crystals"><svg><use href="#i-crystals"/></svg><div class="meta"><span class="lbl">Crystals</span><span class="val" id="r-crystals">0</span></div><span class="rate" id="rr-crystals"></span></div>
+    </div>
+    <div class="clock">
+      <span class="c1" id="clock-cycle">CYCLE 01 &middot; 22:00</span>
+      <span class="c2" id="clock-raid">NEXT RAID 1:00</span>
+    </div>
+  </header>
+
+  <div id="frames">
+    <div class="uframe" id="f-hero">
+      <div class="row"><span class="dot"></span><span class="nm" id="f-hero-name">VARA</span><span class="tag" id="f-hero-tag">walk</span></div>
+      <div class="bar"><div class="fill" id="f-hero-fill"></div><span id="f-hero-txt">0 / 0</span></div>
+    </div>
+    <div class="uframe target" id="f-target" hidden>
+      <div class="row"><span class="dot"></span><span class="nm" id="f-target-name">RAIDER</span><span class="tag" id="f-target-tag">hostile</span></div>
+      <div class="bar"><div class="fill" id="f-target-fill"></div><span id="f-target-txt">0 / 0</span></div>
+    </div>
+  </div>
+
+  <div id="plates"></div>
+  <div id="floaters"></div>
+  <div id="edge-arrows"></div>
+
+  <div id="alert" role="status" aria-live="polite"><div class="t" id="alert-t"></div><div class="s" id="alert-s"></div></div>
+  <div id="raid-chip"><i></i><span id="raid-chip-t">Raid</span></div>
+
+  <aside id="card" aria-hidden="true">
+    <div class="hd"><span class="ttl" id="card-name">Building</span><span class="lvl" id="card-lvl">LV 1</span><button class="x" id="card-close" aria-label="Close">&times;</button></div>
+    <div class="hpbar"><div class="fill" id="card-hpfill"></div><span id="card-hptxt">0 / 0</span></div>
+    <p class="desc" id="card-desc"></p>
+    <div class="stats" id="card-stats"></div>
+    <button class="up" id="card-up">Upgrade</button>
+  </aside>
+
+  <div id="hint">
+    <button id="hint-toggle" aria-expanded="true">Controls</button>
+    <div id="hint-body">
+      <div class="mouse-only"><kbd>Click</kbd> ground to move &middot; <kbd>Drag</kbd> to orbit &middot; <kbd>Wheel</kbd> zoom</div>
+      <div class="mouse-only"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / arrows move &middot; <kbd>Shift</kbd> run: <span class="mode" id="run-mode">OFF</span></div>
+      <div class="touch-only">Tap ground to move &middot; drag to orbit &middot; pinch to zoom</div>
+      <div>Click a <b style="color:#ff7462">raider</b> to attack it &middot; click a building for info</div>
+      <div class="mouse-only"><kbd>Esc</kbd> clear target / close card</div>
+    </div>
+  </div>
+
+  <button id="raid-btn" type="button"><svg><use href="#i-warn"/></svg>Trigger raid</button>
+</div>
+
+<div id="loading">
+  <div class="lg"><svg style="color:#ffa94d"><use href="#i-emblem"/></svg><span>LAST LIGHT</span></div>
+  <div class="msg" id="loading-msg">Establishing uplink&hellip;</div>
+  <div class="track"><div id="loading-bar"></div></div>
+</div>
+
+<script type="module" src="./main.js"></script>
+</body>
+</html>

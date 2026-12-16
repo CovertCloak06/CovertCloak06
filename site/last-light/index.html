@@ -128,6 +128,19 @@
   .evbtn{display:block;width:100%;margin:8px 0;text-align:left}
   .evbtn b{color:var(--ink)}
   .evbtn .d{font-size:11px;color:var(--muted)}
+
+  .overlay.howto .box{max-width:520px;max-height:86vh;overflow:auto;text-align:left}
+  .overlay.howto h3{color:var(--cyan);font-size:23px;text-align:center;margin:0 0 6px}
+  .howto .lead{color:var(--muted);line-height:1.55;margin:0 0 12px;text-align:center;font-size:13px}
+  .howto .goal{background:rgba(79,224,212,.1);border:1px solid rgba(79,224,212,.4);border-radius:12px;
+               padding:10px 12px;margin:0 0 10px;font-size:13px;line-height:1.5}
+  .howto .goal b{color:var(--cyan)}
+  .howto .hrow{display:flex;gap:10px;align-items:flex-start;margin:10px 0}
+  .howto .hrow .hi{font-size:19px;flex:0 0 24px;text-align:center}
+  .howto .hrow .ht{font-size:12.5px;line-height:1.5;color:var(--muted)}
+  .howto .hrow .ht b{color:var(--ink)}
+  .howto .start{width:100%;margin-top:15px;background:rgba(79,224,212,.16);
+                border-color:var(--cyan);color:var(--cyan);font-size:14px;padding:11px}
 </style>
 </head>
 <body>
@@ -139,6 +152,7 @@
   </header>
   <div id="app"></div>
   <footer>
+    <button class="btn" data-action="howto">❔ How to play</button>
     <button class="btn" data-action="save">💾 Save</button>
     <button class="btn" id="prestigeBtn" data-action="prestige" style="display:none">🧬 Prestige</button>
     <button class="btn" data-action="reset">↺ Reset</button>
@@ -158,6 +172,20 @@
   <h3 id="evTitle"></h3>
   <p id="evText"></p>
   <div id="evChoices"></div>
+</div></div>
+
+<div class="overlay howto" id="howtoModal"><div class="box">
+  <h3>How to play — Last Light</h3>
+  <p class="lead">You command the last colony aboard a dying station. Keep the lights on, grow your crew, and hold off the raiders.</p>
+  <div class="goal">🏁 <b>Win two ways:</b> raise your <b>Reactor Core to Level&nbsp;5</b> to light the escape beacon — <i>or</i> <b>survive 10 raider waves</b>. Reach either and the colony endures.</div>
+  <div class="hrow"><span class="hi">🔥</span><span class="ht"><b>Keep life support up.</b> The reactor burns ⛽ Fuel to sustain LIFE SUPPORT. If the fuel runs dry, life support fails and the colony goes dark.</span></div>
+  <div class="hrow"><span class="hi">🔩</span><span class="ht"><b>Build &amp; staff modules.</b> Build producers (Scrap, Rations, Fuel, Crystals) and use the <b>+ / −</b> buttons to assign crew. Idle crew do nothing — put them to work.</span></div>
+  <div class="hrow"><span class="hi">🎓</span><span class="ht"><b>Promote specialists.</b> Train recruits into <b>Engineers</b> (more output), <b>Gunners</b> (stronger defense) or <b>Medics</b> (healthier crew, fewer losses).</span></div>
+  <div class="hrow"><span class="hi">🛰️</span><span class="ht"><b>Hold off the raids.</b> Raiders strike on a timer. Build the <b>Defense Grid</b>, assign gunners, and <b>Repair</b> the hull between hits. Tap <b>Reinforce</b> just before a wave for a one-time boost.</span></div>
+  <div class="hrow"><span class="hi">🚨</span><span class="ht"><b>Run damage control.</b> Fires, breaches and malfunctions flare up — <b>Dispatch</b> idle crew to clear them before they spread and start costing you people.</span></div>
+  <div class="hrow"><span class="hi">🧬</span><span class="ht"><b>Prestige &amp; repeat.</b> Win a run, then <b>Prestige</b> to bank permanent <b>Legacy</b> that makes every future colony stronger (New Game+).</span></div>
+  <div class="hrow"><span class="hi">💾</span><span class="ht"><b>It runs without you.</b> The game autosaves and automation keeps ticking while you're away — pop back for the offline haul.</span></div>
+  <button class="btn start" data-action="gotit">▶ Got it — start the colony</button>
 </div></div>
 
 <script>
@@ -215,6 +243,7 @@
 
   var CYCLE_LEN=25;                 // seconds per cycle
   var SAVE_KEY='lastLightSave_v2';
+  var INTRO_KEY='lastLightSeenIntro';   // first-run how-to-play flag (per-browser)
   var META_KEY='lastLightMeta_v1';  // persistent prestige meta (survives reset/prestige)
   var RAID_FIRST=70;                // seconds until the first raid (~cycle 3)
   var RAID_WARN=20;                 // seconds of advance warning before a raid hits
@@ -816,6 +845,7 @@
     el.eventModal=document.getElementById('eventModal');
     el.evIcon=document.getElementById('evIcon'); el.evTitle=document.getElementById('evTitle');
     el.evText=document.getElementById('evText'); el.evChoices=document.getElementById('evChoices');
+    el.howto=document.getElementById('howtoModal'); el.howtoBox=el.howto?el.howto.querySelector('.box'):null;
 
     document.body.addEventListener('click', onClick);
   }
@@ -839,11 +869,20 @@
     else if(act==='prestige') prestige();
     else if(act==='save'){ save(); flash(t,'💾 Saved'); }
     else if(act==='reset'){ if(window.confirm('Abandon this colony and start over? (Your Legacy is kept.)')){ doReset(); } }
+    else if(act==='howto'){ openHowto(); return; }
+    else if(act==='gotit'){ closeHowto(); return; }
     render();
   }
   function flash(btn,txt){ var o=btn.textContent; btn.textContent=txt; setTimeout(function(){ btn.textContent=o; },900); }
   function doReset(){ try{ localStorage.removeItem(SAVE_KEY); }catch(e){} state=defaultState(); offlineBonus=0;
     log('🚀 New colony established. Keep the reactor burning.'); render(); }
+
+  // ---------------- how-to-play intro ----------------
+  var introOpen=false;   // pauses the sim so reading the tutorial never costs the player time
+  function seenIntro(){ try{ return !!localStorage.getItem(INTRO_KEY); }catch(e){ return false; } }
+  function markIntroSeen(){ try{ localStorage.setItem(INTRO_KEY,'1'); }catch(e){} }
+  function openHowto(){ if(!el.howto) return; introOpen=true; el.howto.style.display='flex'; if(el.howtoBox) el.howtoBox.scrollTop=0; }
+  function closeHowto(){ introOpen=false; if(el.howto) el.howto.style.display='none'; markIntroSeen(); }
 
   // ---------------- render ----------------
   function renderBanner(){
@@ -1010,16 +1049,18 @@
     if(last==null) last=t;
     var dt=(t-last)/1000; last=t;
     if(dt>0.5) dt=0.5;              // clamp big gaps (background tab) so nothing is simulated in bulk
-    if(!state.over && !state.winPending) sim(dt);
+    if(!state.over && !state.winPending && !introOpen) sim(dt);   // tutorial overlay pauses the colony
     render();
     requestAnimationFrame(frame);
   }
   document.addEventListener('visibilitychange', function(){ if(!document.hidden) last=null; });
 
   // ---------------- boot ----------------
-  if(load()){ offlineProgress(); } else { log('🚀 A new colony flickers to life. Keep the reactor burning.'); }
+  var hadSave=load();
+  if(hadSave){ offlineProgress(); } else { log('🚀 A new colony flickers to life. Keep the reactor burning.'); }
   buildUI();
   render();
+  if(!hadSave && !seenIntro()) openHowto();   // first-run players get the how-to automatically
   requestAnimationFrame(frame);
 })();
 </script>

@@ -1,0 +1,11 @@
+{
+  "permissions": {
+    "allow": [
+      "mcp__Meshy__get_task",
+      "mcp__Meshy__download_model",
+      "mcp__Meshy__get_balance",
+      "mcp__Meshy__list_animations",
+      "mcp__Meshy__list_tasks"
+    ]
+  }
+}
