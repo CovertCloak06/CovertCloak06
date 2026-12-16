@@ -1,0 +1,12 @@
+{
+  "_doc": [
+    "Resources the player gathers, spends and trades. PRELIMINARY names and descriptions for creative direction to revise. id is the stable save key (never rename); color tints the HUD icon and map markers; icon picks one of the HUD's built-in glyphs (ore | crystal | gear | leaf)."
+  ],
+  "version": 1,
+  "resources": [
+    { "id": "ferrite", "name": "Ferrite", "desc": "Iron-titanium ore for hulls, walls and weapons.", "color": "#c07a45", "icon": "ore" },
+    { "id": "crystal", "name": "Crystal", "desc": "Energy-dense crystal that powers reactors and shields.", "color": "#6be4ee", "icon": "crystal" },
+    { "id": "salvage", "name": "Salvage", "desc": "Plating, wiring and parts stripped from wrecks.", "color": "#ffa94d", "icon": "gear" },
+    { "id": "biomass", "name": "Biomass", "desc": "Swarm-grown organic matter: fuel stock and feed.", "color": "#9fd23c", "icon": "leaf" }
+  ]
+}

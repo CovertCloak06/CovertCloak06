@@ -1,0 +1,188 @@
+{
+  "_doc": [
+    "The Frontier: the first playable region (about 1 km x 1 km). PRELIMINARY layout for world design (ChatGPT) to revise; the formats are in docs/last-light/ARCHITECTURE.md (Region data).",
+    "Coordinates: metres, x east, z south (north = -Z), origin at the player's colony. rot is a yaw in radians; a prefab's main entrance faces its local +Z, so rot = atan2(dx, dz) turns the entrance toward the point (dx, dz) away.",
+    "Terrain is generated from seed; biomeZones pull biomes toward circles (strength 0..1, blended with noise); stamps reshape it in array order (flatten, plateau, crater, trench); then each landmark's pad is flattened, roads are smoothed, and the edge rises into cliffs beyond bounds minus edge.margin.",
+    "landmarks[].settlement makes it a simulated settlement and a territory source (radius in metres, strength 0..1). owner 'player' follows the player's allegiance. trades: fixed exchanges offered to a player the faction is not hostile to. cache: one-time loot from searching the site. discoverRadius: metres; discovered: true starts it discovered.",
+    "deposits: authored resource deposits (amount = units when full, regen = units per game minute). More, smaller deposits are scattered procedurally per chunk."
+  ],
+  "id": "frontier",
+  "name": "The Frontier",
+  "version": 1,
+  "seed": 20261216,
+  "bounds": { "minX": -512, "maxX": 512, "minZ": -512, "maxZ": 512 },
+  "edge": { "margin": 24, "height": 64, "falloff": 72 },
+  "liquid": { "level": -0.7, "color": "#24301b", "opacity": 0.86, "name": "Blight sludge" },
+  "spawn": { "x": 0, "z": 30, "yaw": 3.14159 },
+  "atmosphere": {
+    "skyTop": "#07080c",
+    "skyHorizon": "#3b2d27",
+    "fog": "#2a2627",
+    "sunDir": [-0.42, 0.32, -0.85],
+    "sunColor": "#ffb27a",
+    "sunIntensity": 2.4,
+    "ambient": "#6c7386",
+    "ambientIntensity": 0.85,
+    "planet": { "dir": [0.35, 0.22, -0.91], "size": 0.16, "color": "#c77d4a", "ring": true }
+  },
+  "defaultBiome": "ash_flats",
+  "biomeZones": [
+    { "biome": "obsidian_ridges", "x": -260, "z": -400, "r": 250, "strength": 1 },
+    { "biome": "obsidian_ridges", "x": 260, "z": -400, "r": 250, "strength": 1 },
+    { "biome": "obsidian_ridges", "x": 0, "z": -500, "r": 220, "strength": 1 },
+    { "biome": "crystal_fields", "x": 380, "z": 60, "r": 210, "strength": 1 },
+    { "biome": "crystal_fields", "x": 250, "z": 270, "r": 150, "strength": 0.9 },
+    { "biome": "blight_marsh", "x": -320, "z": 320, "r": 230, "strength": 1 },
+    { "biome": "blight_marsh", "x": -150, "z": 450, "r": 150, "strength": 0.9 },
+    { "biome": "rust_dunes", "x": -400, "z": -60, "r": 220, "strength": 1 },
+    { "biome": "rust_dunes", "x": 330, "z": 450, "r": 160, "strength": 0.9 }
+  ],
+  "stamps": [
+    { "type": "plateau", "id": "meridian_mesa", "x": 330, "z": 40, "r": 44, "height": 16, "falloff": 34 },
+    { "type": "plateau", "id": "citadel_rise", "x": 310, "z": -340, "r": 52, "height": 10, "falloff": 30 },
+    { "type": "crater", "id": "maw_basin", "x": -290, "z": -330, "r": 62, "depth": 8, "rim": 0 },
+    { "type": "trench", "id": "impact_gouge", "points": [[205, -330], [150, -275], [108, -232]], "width": 14, "depth": 3.5 },
+    { "type": "crater", "id": "fallen_star_crater", "x": 90, "z": -215, "r": 46, "depth": 7, "rim": 2.5 },
+    { "type": "crater", "id": "lander_crater", "x": 400, "z": 340, "r": 18, "depth": 2.5, "rim": 1.2 }
+  ],
+  "roads": [
+    { "id": "south_road", "width": 7, "points": [[0, 34], [-14, 120], [-38, 210], [-62, 266]] },
+    { "id": "west_road", "width": 7, "points": [[-34, 2], [-120, -8], [-230, -30], [-305, -38]] },
+    { "id": "east_road", "width": 7, "points": [[34, 2], [140, 22], [240, 34], [294, 38]] },
+    { "id": "north_track", "width": 6, "points": [[0, -34], [24, -100], [56, -150], [68, -170]] }
+  ],
+  "landmarks": [
+    {
+      "id": "colony", "name": "Last Light Colony", "kind": "colony", "prefab": "colony",
+      "x": 0, "z": 0, "rot": 0, "owner": "player",
+      "pad": { "r": 38, "falloff": 28, "h": 1.2 },
+      "discovered": true,
+      "settlement": { "strength": 1, "radius": 120, "production": { "salvage": 1 } },
+      "desc": "Your foothold on the Frontier: six salvaged modules under the red chevron."
+    },
+    {
+      "id": "fort_bastion", "name": "Fort Bastion", "kind": "settlement", "prefab": "vanguard_fort",
+      "x": -70, "z": 300, "rot": 2.912, "owner": "vanguard",
+      "pad": { "r": 36, "falloff": 26 },
+      "discoverRadius": 140,
+      "settlement": {
+        "strength": 0.9, "radius": 170, "production": { "ferrite": 3, "salvage": 1 },
+        "trades": [ { "give": { "salvage": 20 }, "get": { "ferrite": 12 } }, { "give": { "biomass": 15 }, "get": { "salvage": 10 } } ]
+      },
+      "desc": "The Vanguard's southern stronghold, watching the blight marsh."
+    },
+    {
+      "id": "scrapjaw", "name": "Scrapjaw", "kind": "settlement", "prefab": "forsaken_town",
+      "x": -340, "z": -40, "rot": 1.454, "owner": "forsaken",
+      "pad": { "r": 32, "falloff": 24 },
+      "discoverRadius": 130,
+      "settlement": {
+        "strength": 0.75, "radius": 150, "production": { "salvage": 4 },
+        "trades": [ { "give": { "ferrite": 15 }, "get": { "salvage": 20 } }, { "give": { "crystal": 6 }, "get": { "salvage": 24 } } ]
+      },
+      "desc": "A Forsaken scrap town built from the hulls of the first landing barges."
+    },
+    {
+      "id": "meridian_spire", "name": "Meridian Spire", "kind": "settlement", "prefab": "ascendancy_spire",
+      "x": 330, "z": 40, "rot": -1.692, "owner": "ascendancy",
+      "pad": { "r": 34, "falloff": 12 },
+      "discoverRadius": 170,
+      "settlement": {
+        "strength": 0.95, "radius": 170, "production": { "crystal": 3 },
+        "trades": [ { "give": { "salvage": 25 }, "get": { "crystal": 8 } }, { "give": { "biomass": 20 }, "get": { "crystal": 6 } } ]
+      },
+      "desc": "The Ascendancy's research spire, raised on a mesa above the crystal fields."
+    },
+    {
+      "id": "the_maw", "name": "The Maw", "kind": "stronghold", "prefab": "voidborn_camp",
+      "x": -290, "z": -330, "rot": 0.721, "owner": "voidborn",
+      "pad": { "r": 34, "falloff": 20 },
+      "discoverRadius": 150,
+      "settlement": { "strength": 0.85, "radius": 160, "production": { "salvage": 2 } },
+      "desc": "A Voidborn raider camp in a basin of black glass."
+    },
+    {
+      "id": "covenant_citadel", "name": "Covenant Citadel", "kind": "stronghold", "prefab": "covenant_citadel",
+      "x": 310, "z": -340, "rot": -0.739, "owner": "obsidian",
+      "pad": { "r": 40, "falloff": 14 },
+      "discoverRadius": 170,
+      "settlement": { "strength": 1, "radius": 190, "production": { "crystal": 2, "ferrite": 2 } },
+      "desc": "The Obsidian Covenant's fortress, cut into the northern ridges."
+    },
+    {
+      "id": "brood_mound", "name": "Brood Mound", "kind": "nest", "prefab": "swarm_nest",
+      "x": -300, "z": 320, "rot": 0.4, "owner": "collective",
+      "pad": { "r": 24, "falloff": 18 },
+      "discoverRadius": 100,
+      "settlement": { "strength": 0.6, "radius": 100, "production": { "biomass": 3 }, "grows": true },
+      "desc": "A Collective brood mound, pulsing with sickly light."
+    },
+    {
+      "id": "spawning_hollow", "name": "Spawning Hollow", "kind": "nest", "prefab": "swarm_nest",
+      "x": -400, "z": 180, "rot": 2.1, "owner": "collective",
+      "pad": { "r": 22, "falloff": 16, "h": -1.6 },
+      "discoverRadius": 90,
+      "settlement": { "strength": 0.55, "radius": 90, "production": { "biomass": 3 }, "grows": true },
+      "desc": "A flooded hollow where the swarm spawns."
+    },
+    {
+      "id": "the_seething", "name": "The Seething", "kind": "nest", "prefab": "swarm_nest",
+      "x": -190, "z": 430, "rot": -1.2, "owner": "collective",
+      "pad": { "r": 24, "falloff": 18 },
+      "discoverRadius": 100,
+      "settlement": { "strength": 0.6, "radius": 100, "production": { "biomass": 3 }, "grows": true },
+      "desc": "A writhing field of swarm growth at the marsh's southern edge."
+    },
+    {
+      "id": "fallen_star", "name": "The Fallen Star", "kind": "crash", "prefab": "crash_site",
+      "x": 90, "z": -215, "rot": -0.78, "owner": null,
+      "discoverRadius": 160,
+      "cache": { "salvage": 60, "crystal": 15 },
+      "desc": "A colony ship that never made it down intact. Everyone wants what is inside."
+    },
+    {
+      "id": "downed_lander", "name": "Downed Lander", "kind": "crash", "prefab": "lander_wreck",
+      "x": 400, "z": 340, "rot": 2.4, "owner": null,
+      "discoverRadius": 80,
+      "cache": { "salvage": 35, "ferrite": 10 },
+      "desc": "A dropship that came down hard in the dunes. Its crew is long gone."
+    },
+    {
+      "id": "helix_station", "name": "Helix Station", "kind": "ruin", "prefab": "research_ruin",
+      "x": 230, "z": 250, "rot": -2.398, "owner": null,
+      "pad": { "r": 26, "falloff": 18 },
+      "discoverRadius": 80,
+      "cache": { "salvage": 30, "crystal": 10 },
+      "desc": "An abandoned Ascendancy research facility, sealed after an incident nobody discusses."
+    },
+    {
+      "id": "kepler_outpost", "name": "Kepler Survey Outpost", "kind": "ruin", "prefab": "survey_outpost",
+      "x": -180, "z": -150, "rot": 0.876, "owner": null,
+      "pad": { "r": 22, "falloff": 16 },
+      "discoverRadius": 70,
+      "cache": { "salvage": 25, "ferrite": 15 },
+      "desc": "The first survey team's outpost, stripped and silent."
+    }
+  ],
+  "contested": [
+    { "id": "fallen_star_zone", "name": "The Fallen Star", "x": 90, "z": -215, "r": 120, "factions": ["voidborn", "ascendancy"] },
+    { "id": "blight_line", "name": "The Blight Line", "x": -190, "z": 260, "r": 90, "factions": ["collective", "vanguard"] }
+  ],
+  "deposits": [
+    { "id": "ferrite_seam", "name": "Ferrite Seam", "resource": "ferrite", "x": -58, "z": -64, "amount": 300, "regen": 8 },
+    { "id": "ash_vein", "name": "Ash Vein", "resource": "ferrite", "x": 96, "z": -58, "amount": 220, "regen": 6 },
+    { "id": "ridge_lode", "name": "Ridge Lode", "resource": "ferrite", "x": -150, "z": -262, "amount": 400, "regen": 10 },
+    { "id": "glass_lode", "name": "Glass Lode", "resource": "ferrite", "x": 190, "z": -230, "amount": 360, "regen": 9 },
+    { "id": "spire_crystals", "name": "Spire Crystals", "resource": "crystal", "x": 262, "z": 118, "amount": 260, "regen": 7 },
+    { "id": "deep_crystals", "name": "Deep Crystals", "resource": "crystal", "x": 392, "z": 168, "amount": 380, "regen": 9 },
+    { "id": "shard_garden", "name": "Shard Garden", "resource": "crystal", "x": 300, "z": -110, "amount": 220, "regen": 6 },
+    { "id": "wreck_field_a", "name": "Wreck Field", "resource": "salvage", "x": 60, "z": -192, "amount": 240, "regen": 3 },
+    { "id": "wreck_field_b", "name": "Hull Fragments", "resource": "salvage", "x": 126, "z": -246, "amount": 240, "regen": 3 },
+    { "id": "kepler_scrap", "name": "Survey Scrap", "resource": "salvage", "x": -158, "z": -172, "amount": 140, "regen": 2 },
+    { "id": "helix_scrap", "name": "Station Debris", "resource": "salvage", "x": 206, "z": 226, "amount": 160, "regen": 2 },
+    { "id": "colony_scrap", "name": "Landing Scrap", "resource": "salvage", "x": 36, "z": 40, "amount": 120, "regen": 4 },
+    { "id": "blight_bloom", "name": "Blight Bloom", "resource": "biomass", "x": -246, "z": 252, "amount": 300, "regen": 10 },
+    { "id": "rot_pool", "name": "Rot Pool", "resource": "biomass", "x": -338, "z": 392, "amount": 320, "regen": 10 },
+    { "id": "seething_growth", "name": "Seething Growth", "resource": "biomass", "x": -214, "z": 366, "amount": 260, "regen": 8 }
+  ]
+}

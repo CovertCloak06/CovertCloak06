@@ -1,0 +1,117 @@
+{
+  "_doc": [
+    "Faction definitions for the Last Light world build. PRELIMINARY: names, lore, colours and numbers are design placeholders for creative direction (ChatGPT) to revise; the code reads only the fields described here.",
+    "factions[]: id (stable key used in saves, never rename), name, short (HUD label), kind (human | alien | swarm), summary (one line), ethos, colors {primary, secondary, glow} as #rrggbb, style (placeholder art set: military | scrap | hightech | marauder | covenant | swarm), diplomacy (false = reputation is locked at startRep and the faction never talks), recruits (the player can join it), startRep (-100..100, the player's standing at a new game), wants (the resource a donation must be made in), home (landmark id of its main settlement).",
+    "player: the player's own faction. It exists from the start as a provisional colony; foundFaction() makes it a sovereign faction (foundCost is paid in resources).",
+    "relations: faction-to-faction standing, -100..100, symmetric; pairs not listed are 0. The player's standing with each faction is its reputation, not part of this table."
+  ],
+  "version": 1,
+  "factions": [
+    {
+      "id": "vanguard",
+      "name": "The Last Vanguard",
+      "short": "Vanguard",
+      "kind": "human",
+      "summary": "Organized human military: the remnant ground command of the colony fleet.",
+      "ethos": "Order, discipline and the defence of human colonies, at the price of obedience.",
+      "colors": { "primary": "#34507a", "secondary": "#d1b25a", "glow": "#8fc1ff" },
+      "style": "military",
+      "diplomacy": true,
+      "recruits": true,
+      "startRep": 15,
+      "wants": "ferrite",
+      "home": "fort_bastion"
+    },
+    {
+      "id": "forsaken",
+      "name": "The Forsaken",
+      "short": "Forsaken",
+      "kind": "human",
+      "summary": "Independent scavengers and mercenaries who live off the wreckage of the first landings.",
+      "ethos": "Every crew for itself; loyalty is bought, and resold.",
+      "colors": { "primary": "#6b5a3a", "secondary": "#c46a2b", "glow": "#ffcf6b" },
+      "style": "scrap",
+      "diplomacy": true,
+      "recruits": true,
+      "startRep": 0,
+      "wants": "salvage",
+      "home": "scrapjaw"
+    },
+    {
+      "id": "ascendancy",
+      "name": "The Ascendancy",
+      "short": "Ascendancy",
+      "kind": "human",
+      "summary": "Technologically advanced humans who treat the Frontier as a laboratory.",
+      "ethos": "Progress above people; knowledge is the only true power.",
+      "colors": { "primary": "#d9dde3", "secondary": "#39c6d6", "glow": "#7ff3ff" },
+      "style": "hightech",
+      "diplomacy": true,
+      "recruits": true,
+      "startRep": -5,
+      "wants": "crystal",
+      "home": "meridian_spire"
+    },
+    {
+      "id": "voidborn",
+      "name": "The Voidborn",
+      "short": "Voidborn",
+      "kind": "alien",
+      "summary": "Intelligent alien marauders who strip worlds and move on.",
+      "ethos": "Take what the weak cannot hold.",
+      "colors": { "primary": "#3a1d4a", "secondary": "#a53cd6", "glow": "#d27bff" },
+      "style": "marauder",
+      "diplomacy": true,
+      "recruits": false,
+      "startRep": -60,
+      "wants": "salvage",
+      "home": "the_maw"
+    },
+    {
+      "id": "obsidian",
+      "name": "The Obsidian Covenant",
+      "short": "Covenant",
+      "kind": "alien",
+      "summary": "A disciplined alien military civilization holding the black ridges of the north.",
+      "ethos": "Duty to the Covenant is the only law; the Frontier is a proving ground.",
+      "colors": { "primary": "#141416", "secondary": "#b3201c", "glow": "#ff3b2a" },
+      "style": "covenant",
+      "diplomacy": true,
+      "recruits": false,
+      "startRep": -35,
+      "wants": "crystal",
+      "home": "covenant_citadel"
+    },
+    {
+      "id": "collective",
+      "name": "The Collective",
+      "short": "Collective",
+      "kind": "swarm",
+      "summary": "A biological swarm intelligence spreading from nests in the blight marsh.",
+      "ethos": "Consume, adapt, multiply.",
+      "colors": { "primary": "#3f4a1d", "secondary": "#9fd23c", "glow": "#c8ff4a" },
+      "style": "swarm",
+      "diplomacy": false,
+      "recruits": false,
+      "startRep": -100,
+      "wants": "biomass",
+      "home": "brood_mound"
+    }
+  ],
+  "player": {
+    "id": "player",
+    "name": "Last Light Colony",
+    "short": "Last Light",
+    "kind": "human",
+    "summary": "Your colony: survivors under the red chevron, answerable to no one yet.",
+    "colors": { "primary": "#b3261e", "secondary": "#ffa94d", "glow": "#ffb35c" },
+    "foundCost": { "salvage": 60, "ferrite": 40 }
+  },
+  "relations": {
+    "vanguard": { "forsaken": -10, "ascendancy": 10, "voidborn": -80, "obsidian": -50, "collective": -100 },
+    "forsaken": { "ascendancy": -30, "voidborn": -20, "obsidian": -40, "collective": -100 },
+    "ascendancy": { "voidborn": -70, "obsidian": -20, "collective": -100 },
+    "voidborn": { "obsidian": -60, "collective": -60 },
+    "obsidian": { "collective": -90 }
+  }
+}
