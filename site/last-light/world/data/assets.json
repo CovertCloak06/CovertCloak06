@@ -1,0 +1,1277 @@
+{
+  "_doc": [
+    "Asset slots for the open-world build: every model the world places (landmark parts, deposits, player structures). Format in docs/last-light/ARCHITECTURE.md (assets.json); delivery rules (glTF 2.0 binary, PBR metal-rough, metres, +Y up, base centre at the origin, front toward +Z, budgets) in COLLABORATION.md.",
+    "slots[id]: category (building | structure | centrepiece | wall | prop | ground | deposit | build); status: placeholder (no request yet) -> requested (wanted; the procedural placeholder is shown) -> delivered (file in the repo, used in game) -> approved (signed off). file: null, a path relative to site/last-light/world/, or \"3d:<file>\" for the 3D build's assets folder. faction: whose art set it belongs to (absent = takes the owner's colours or none).",
+    "placeholder: { shape, ... } names the procedural stand-in in src/render/placeholders.js (extra keys are its parameters). spec: footprint [w along x, d along z] and height in metres, triangle budget (tris), texture budget and the art brief (notes). fit: footprint (uniform scale so the model fits the footprint) or height. collider: box (footprint), circle (radius = half the larger footprint side) or none. castShadow: false for flat ground pieces.",
+    "Faction colours on delivered models: materials named faction_primary, faction_secondary or faction_glow are tinted with the owning faction's colours (faction_glow also sets the emissive), so one model serves every owner. Budgets: props up to 2k triangles and 512 px textures, structures up to 8k and 1024 px, landmark centrepieces up to 20k and 2048 px."
+  ],
+  "version": 1,
+  "slots": {
+    "colony.command": {
+      "category": "building",
+      "status": "approved",
+      "file": "3d:bld_command.glb",
+      "faction": "player",
+      "placeholder": {
+        "shape": "colony_command"
+      },
+      "spec": {
+        "footprint": [8, 8],
+        "height": 12,
+        "tris": 8000,
+        "textures": "1024 px PBR (base colour, normal, ORM)",
+        "notes": "Command tower: the colony nerve centre with long-range scanners. Shared with the 3D prototype (site/last-light/3d/assets/bld_command.glb, built by tools/blender/build_colony_kit.py): 8 x 8 m plot, front toward +Z. Last Light colony kit: rusted steel plating over dark gunmetal, amber and orange emissive lamps, red panels and banners with the white triple-chevron emblem, yellow-black hazard stripes."
+      },
+      "fit": "footprint",
+      "collider": "box",
+      "castShadow": true
+    },
+    "colony.reactor": {
+      "category": "building",
+      "status": "approved",
+      "file": "3d:bld_reactor.glb",
+      "faction": "player",
+      "placeholder": {
+        "shape": "colony_reactor"
+      },
+      "spec": {
+        "footprint": [8, 8],
+        "height": 9,
+        "tris": 8000,
+        "textures": "1024 px PBR (base colour, normal, ORM)",
+        "notes": "Fusion reactor: the core that keeps the colony alive. Shared with the 3D prototype (site/last-light/3d/assets/bld_reactor.glb, built by tools/blender/build_colony_kit.py): 8 x 8 m plot, front toward +Z. Last Light colony kit: rusted steel plating over dark gunmetal, amber and orange emissive lamps, red panels and banners with the white triple-chevron emblem, yellow-black hazard stripes."
+      },
+      "fit": "footprint",
+      "collider": "box",
+      "castShadow": true
+    },
+    "colony.turret": {
+      "category": "building",
+      "status": "approved",
+      "file": "3d:bld_turret.glb",
+      "faction": "player",
+      "placeholder": {
+        "shape": "colony_turret"
+      },
+      "spec": {
+        "footprint": [8, 8],
+        "height": 4.5,
+        "tris": 8000,
+        "textures": "1024 px PBR (base colour, normal, ORM)",
+        "notes": "Defence turret: a heavy twin-cannon emplacement. Shared with the 3D prototype (site/last-light/3d/assets/bld_turret.glb, built by tools/blender/build_colony_kit.py): 8 x 8 m plot, front toward +Z. Last Light colony kit: rusted steel plating over dark gunmetal, amber and orange emissive lamps, red panels and banners with the white triple-chevron emblem, yellow-black hazard stripes."
+      },
+      "fit": "footprint",
+      "collider": "box",
+      "castShadow": true
+    },
+    "colony.salvage": {
+      "category": "building",
+      "status": "approved",
+      "file": "3d:bld_salvage.glb",
+      "faction": "player",
+      "placeholder": {
+        "shape": "colony_salvage"
+      },
+      "spec": {
+        "footprint": [8, 8],
+        "height": 9,
+        "tris": 8000,
+        "textures": "1024 px PBR (base colour, normal, ORM)",
+        "notes": "Salvage rig: crane, crusher and scrap hopper. Shared with the 3D prototype (site/last-light/3d/assets/bld_salvage.glb, built by tools/blender/build_colony_kit.py): 8 x 8 m plot, front toward +Z. Last Light colony kit: rusted steel plating over dark gunmetal, amber and orange emissive lamps, red panels and banners with the white triple-chevron emblem, yellow-black hazard stripes."
+      },
+      "fit": "footprint",
+      "collider": "box",
+      "castShadow": true
+    },
+    "colony.greenhouse": {
+      "category": "building",
+      "status": "approved",
+      "file": "3d:bld_greenhouse.glb",
+      "faction": "player",
+      "placeholder": {
+        "shape": "colony_greenhouse"
+      },
+      "spec": {
+        "footprint": [8, 8],
+        "height": 5,
+        "tris": 8000,
+        "textures": "1024 px PBR (base colour, normal, ORM)",
+        "notes": "Hydroponics greenhouse: a cyan-lit grow hall. Shared with the 3D prototype (site/last-light/3d/assets/bld_greenhouse.glb, built by tools/blender/build_colony_kit.py): 8 x 8 m plot, front toward +Z. Last Light colony kit: rusted steel plating over dark gunmetal, amber and orange emissive lamps, red panels and banners with the white triple-chevron emblem, yellow-black hazard stripes."
+      },
+      "fit": "footprint",
+      "collider": "box",
+      "castShadow": true
+    },
+    "colony.habitat": {
+      "category": "building",
+      "status": "approved",
+      "file": "3d:bld_habitat.glb",
+      "faction": "player",
+      "placeholder": {
+        "shape": "colony_habitat"
+      },
+      "spec": {
+        "footprint": [8, 8],
+        "height": 5,
+        "tris": 8000,
+        "textures": "1024 px PBR (base colour, normal, ORM)",
+        "notes": "Habitat: pressurised living modules for the crew. Shared with the 3D prototype (site/last-light/3d/assets/bld_habitat.glb, built by tools/blender/build_colony_kit.py): 8 x 8 m plot, front toward +Z. Last Light colony kit: rusted steel plating over dark gunmetal, amber and orange emissive lamps, red panels and banners with the white triple-chevron emblem, yellow-black hazard stripes."
+      },
+      "fit": "footprint",
+      "collider": "box",
+      "castShadow": true
+    },
+    "colony.deck": {
+      "category": "ground",
+      "status": "requested",
+      "file": null,
+      "faction": "player",
+      "placeholder": {
+        "shape": "deck"
+      },
+      "spec": {
+        "footprint": [40, 40],
+        "height": 0.1,
+        "tris": 8000,
+        "textures": "1024 px PBR (base colour, normal, ORM)",
+        "notes": "The colony deck: a 40 x 40 m walkway of bolted steel deck plates laid over the flattened pad, a hazard-striped edge, worn walkway markings and the red triple-chevron emblem inlaid at the central plaza. Must lie flat (at most 0.1 m thick above ground; may extend below 0 to hide the seam with the ground). Tiling deck-plate and tread textures; no emissive except small amber edge markers. Receives shadows, casts none."
+      },
+      "fit": "footprint",
+      "collider": "none",
+      "castShadow": false
+    },
+    "colony.barricade": {
+      "category": "wall",
+      "status": "requested",
+      "file": null,
+      "faction": "player",
+      "placeholder": {
+        "shape": "barricade"
+      },
+      "spec": {
+        "footprint": [5, 0.8],
+        "height": 1.6,
+        "tris": 2000,
+        "textures": "512 px PBR (base colour, normal, ORM)",
+        "notes": "A 5 m perimeter barricade segment: dented riveted steel plates on a welded frame, a yellow-black hazard band along the top, braces on the inner side (-Z), a small amber marker lamp. Segments butt end to end in straight runs; the outside faces +Z. Last Light colony kit: rusted steel plating over dark gunmetal, amber and orange emissive lamps, red panels and banners with the white triple-chevron emblem, yellow-black hazard stripes."
+      },
+      "fit": "footprint",
+      "collider": "box",
+      "castShadow": true
+    },
+    "colony.bulwark": {
+      "category": "structure",
+      "status": "requested",
+      "file": null,
+      "faction": "player",
+      "placeholder": {
+        "shape": "bulwark"
+      },
+      "spec": {
+        "footprint": [2.6, 2.6],
+        "height": 2.8,
+        "tris": 2000,
+        "textures": "512 px PBR (base colour, normal, ORM)",
+        "notes": "Corner bulwark where two barricade runs meet: a squat armoured block of stacked plates and sandbagged steel, hazard-striped edges, a rotating amber beacon on top and a red chevron plate on the outer face (+Z)."
+      },
+      "fit": "footprint",
+      "collider": "box",
+      "castShadow": true
+    },
+    "colony.banner": {
+      "category": "prop",
+      "status": "requested",
+      "file": null,
+      "faction": "player",
+      "placeholder": {
+        "shape": "banner",
+        "emblem": "chevrons",
+        "emblemColor": "#ece0cb"
+      },
+      "spec": {
+        "footprint": [1.6, 0.4],
+        "height": 7.5,
+        "tris": 2000,
+        "textures": "512 px PBR (base colour, normal, ORM)",
+        "notes": "Colony banner: a 7.5 m steel pole with a crossbar and a hanging deep-red cloth banner (about 1.4 x 4 m) carrying the white triple-chevron emblem, a weighted hem and a small amber lamp at the top. Cloth faces +Z. Cloth may be a separate mesh named \"cloth\" so the game can sway it later."
+      },
+      "fit": "footprint",
+      "collider": "box",
+      "castShadow": true
+    },
+    "colony.console": {
+      "category": "prop",
+      "status": "requested",
+      "file": null,
+      "faction": "player",
+      "placeholder": {
+        "shape": "console"
+      },
+      "spec": {
+        "footprint": [1.4, 0.8],
+        "height": 1.6,
+        "tris": 2000,
+        "textures": "512 px PBR (base colour, normal, ORM)",
+        "notes": "Colony command console: a free-standing ruggedised terminal on a steel pedestal, slanted amber screen and keypad facing +Z, cable runs to the ground, a hazard-striped base plate. The player founds the faction here, so it must read clearly as interactive: bright amber screen glow."
+      },
+      "fit": "footprint",
+      "collider": "box",
+      "castShadow": true
+    },
+    "prop.lamp": {
+      "category": "prop",
+      "status": "requested",
+      "file": null,
+      "placeholder": {
+        "shape": "lamp_post"
+      },
+      "spec": {
+        "footprint": [0.5, 0.5],
+        "height": 4.6,
+        "tris": 2000,
+        "textures": "512 px PBR (base colour, normal, ORM)",
+        "notes": "Lamp post for human settlements: a rusted steel post on a weighted base, an angled arm and a light bar facing +Z. The light bar is emissive in the owner's glow colour (material named \"faction_glow\"; amber for the colony, pale blue for the Vanguard, warm yellow for the Forsaken)."
+      },
+      "fit": "footprint",
+      "collider": "circle",
+      "castShadow": true
+    },
+    "prop.crates": {
+      "category": "prop",
+      "status": "requested",
+      "file": null,
+      "placeholder": {
+        "shape": "crate_stack"
+      },
+      "spec": {
+        "footprint": [3, 2],
+        "height": 2,
+        "tris": 2000,
+        "textures": "512 px PBR (base colour, normal, ORM)",
+        "notes": "A stack of three to five reinforced cargo crates and a strapped pallet: steel corners, stencilled ids, one crate painted in the owner's primary colour (material \"faction_primary\"), a hazard-striped strap."
+      },
+      "fit": "footprint",
+      "collider": "box",
+      "castShadow": true
+    },
+    "prop.barrels": {
+      "category": "prop",
+      "status": "requested",
+      "file": null,
+      "placeholder": {
+        "shape": "barrels"
+      },
+      "spec": {
+        "footprint": [1.8, 1.8],
+        "height": 1.1,
+        "tris": 2000,
+        "textures": "512 px PBR (base colour, normal, ORM)",
+        "notes": "Three fuel drums in a tight cluster, ribbed steel, one lying on its side; painted in the owner's secondary colour (\"faction_secondary\") with chipped paint, rust and a hazard band."
+      },
+      "fit": "footprint",
+      "collider": "circle",
+      "castShadow": true
+    },
+    "vanguard.wall": {
+      "category": "wall",
+      "status": "requested",
+      "file": null,
+      "faction": "vanguard",
+      "placeholder": {
+        "shape": "military_wall"
+      },
+      "spec": {
+        "footprint": [10.8, 1.6],
+        "height": 5.5,
+        "tris": 8000,
+        "textures": "1024 px PBR (base colour, normal, ORM)",
+        "notes": "Fort wall segment, 10.8 m long and 5.5 m high: thick sloped armour panels between steel pilasters, a gold stripe, a firing walkway with railings on the inner side (-Z), small pale-blue lamps. Segments stand in a ring with their ends overlapping, so finish both ends with a pilaster. Vanguard style: organised military engineering, navy-blue painted armour plate (#34507a) over gunmetal, gold trim and unit markings (#d1b25a), pale-blue emissive lights (#8fc1ff), clean welds, stencils, sandbags."
+      },
+      "fit": "footprint",
+      "collider": "box",
+      "castShadow": true
+    },
+    "vanguard.gate_tower": {
+      "category": "structure",
+      "status": "requested",
+      "file": null,
+      "faction": "vanguard",
+      "placeholder": {
+        "shape": "gate_tower"
+      },
+      "spec": {
+        "footprint": [3.4, 3.4],
+        "height": 9,
+        "tris": 8000,
+        "textures": "1024 px PBR (base colour, normal, ORM)",
+        "notes": "Gate tower flanking the fort entrance: a square armoured tower with a firing slit, a gold Vanguard star plate facing +Z and a pale-blue floodlight on top. Vanguard style: organised military engineering, navy-blue painted armour plate (#34507a) over gunmetal, gold trim and unit markings (#d1b25a), pale-blue emissive lights (#8fc1ff), clean welds, stencils, sandbags."
+      },
+      "fit": "footprint",
+      "collider": "box",
+      "castShadow": true
+    },
+    "vanguard.gate_arch": {
+      "category": "structure",
+      "status": "requested",
+      "file": null,
+      "faction": "vanguard",
+      "placeholder": {
+        "shape": "gate_arch"
+      },
+      "spec": {
+        "footprint": [14, 1.2],
+        "height": 9,
+        "tris": 8000,
+        "textures": "1024 px PBR (base colour, normal, ORM)",
+        "notes": "Overhead gate beam spanning the two gate towers 7 to 9 m up (nothing below 6.5 m: the gate under it is open), with the gold Vanguard star emblem and \"FORT BASTION\"-style stencils on the +Z face and a row of pale-blue lights along its underside. Vanguard style: organised military engineering, navy-blue painted armour plate (#34507a) over gunmetal, gold trim and unit markings (#d1b25a), pale-blue emissive lights (#8fc1ff), clean welds, stencils, sandbags."
+      },
+      "fit": "footprint",
+      "collider": "none",
+      "castShadow": true
+    },
+    "vanguard.bunker": {
+      "category": "structure",
+      "status": "requested",
+      "file": null,
+      "faction": "vanguard",
+      "placeholder": {
+        "shape": "bunker"
+      },
+      "spec": {
+        "footprint": [7, 4.5],
+        "height": 3,
+        "tris": 8000,
+        "textures": "1024 px PBR (base colour, normal, ORM)",
+        "notes": "Low armoured bunker: a sloped navy-painted front with a long firing slit glowing pale blue, sandbags piled along the base, an antenna and an ammunition hatch on the back. Front +Z. Vanguard style: organised military engineering, navy-blue painted armour plate (#34507a) over gunmetal, gold trim and unit markings (#d1b25a), pale-blue emissive lights (#8fc1ff), clean welds, stencils, sandbags."
+      },
+      "fit": "footprint",
+      "collider": "box",
+      "castShadow": true
+    },
+    "vanguard.watchtower": {
+      "category": "structure",
+      "status": "requested",
+      "file": null,
+      "faction": "vanguard",
+      "placeholder": {
+        "shape": "watchtower"
+      },
+      "spec": {
+        "footprint": [4.5, 4.5],
+        "height": 16,
+        "tris": 8000,
+        "textures": "1024 px PBR (base colour, normal, ORM)",
+        "notes": "Watchtower: four braced steel legs, a ladder, an enclosed armoured cabin at 12 m with pale-blue windows, a searchlight and a navy pennant on a mast. Reads as the fort's landmark from 400 m. Vanguard style: organised military engineering, navy-blue painted armour plate (#34507a) over gunmetal, gold trim and unit markings (#d1b25a), pale-blue emissive lights (#8fc1ff), clean welds, stencils, sandbags."
+      },
+      "fit": "footprint",
+      "collider": "box",
+      "castShadow": true
+    },
+    "vanguard.command": {
+      "category": "structure",
+      "status": "requested",
+      "file": null,
+      "faction": "vanguard",
+      "placeholder": {
+        "shape": "military_hq"
+      },
+      "spec": {
+        "footprint": [11, 7],
+        "height": 6,
+        "tris": 8000,
+        "textures": "1024 px PBR (base colour, normal, ORM)",
+        "notes": "Fort headquarters: a prefabricated two-level command block with an armoured door facing +Z, a pale-blue window band, roof antennae and a radar dish, gold trim and the Vanguard star over the door. Vanguard style: organised military engineering, navy-blue painted armour plate (#34507a) over gunmetal, gold trim and unit markings (#d1b25a), pale-blue emissive lights (#8fc1ff), clean welds, stencils, sandbags."
+      },
+      "fit": "footprint",
+      "collider": "box",
+      "castShadow": true
+    },
+    "vanguard.banner": {
+      "category": "prop",
+      "status": "requested",
+      "file": null,
+      "faction": "vanguard",
+      "placeholder": {
+        "shape": "banner",
+        "emblem": "star"
+      },
+      "spec": {
+        "footprint": [1.6, 0.4],
+        "height": 8,
+        "tris": 2000,
+        "textures": "512 px PBR (base colour, normal, ORM)",
+        "notes": "Vanguard standard: a steel pole and crossbar with a navy banner bearing the gold eight-point star and a gold border, a pale-blue lamp at the top. Cloth faces +Z."
+      },
+      "fit": "footprint",
+      "collider": "box",
+      "castShadow": true
+    },
+    "forsaken.scrap_wall": {
+      "category": "wall",
+      "status": "requested",
+      "file": null,
+      "faction": "forsaken",
+      "placeholder": {
+        "shape": "scrap_wall"
+      },
+      "spec": {
+        "footprint": [10.5, 1.4],
+        "height": 4.2,
+        "tris": 8000,
+        "textures": "1024 px PBR (base colour, normal, ORM)",
+        "notes": "Scrap wall segment, 10.5 m long: hull plates of different heights welded upright to a frame, scaffold braces and a catwalk on the inner side (-Z), spikes and barbed cable along the top, rust-orange paint daubs. Ends overlap the next segment in a ring. Forsaken style: everything salvaged from the first landing barges and re-welded by hand, mismatched rusted plates (#6b5a3a drab, #c46a2b rust-orange paint), exposed rivets, chains, warm yellow emissive lamps and fire light (#ffcf6b); crude, heavy and patched, never clean."
+      },
+      "fit": "footprint",
+      "collider": "box",
+      "castShadow": true
+    },
+    "forsaken.lookout": {
+      "category": "structure",
+      "status": "requested",
+      "file": null,
+      "faction": "forsaken",
+      "placeholder": {
+        "shape": "lookout"
+      },
+      "spec": {
+        "footprint": [3, 3],
+        "height": 8,
+        "tris": 8000,
+        "textures": "1024 px PBR (base colour, normal, ORM)",
+        "notes": "Gate lookout: a crow's nest of welded plates on four scaffold stilts with a ladder, a scrap roof, a warm yellow lamp and a hanging rust-orange rag. Forsaken style: everything salvaged from the first landing barges and re-welded by hand, mismatched rusted plates (#6b5a3a drab, #c46a2b rust-orange paint), exposed rivets, chains, warm yellow emissive lamps and fire light (#ffcf6b); crude, heavy and patched, never clean."
+      },
+      "fit": "footprint",
+      "collider": "box",
+      "castShadow": true
+    },
+    "forsaken.barge_hall": {
+      "category": "centrepiece",
+      "status": "requested",
+      "file": null,
+      "faction": "forsaken",
+      "placeholder": {
+        "shape": "barge_hall"
+      },
+      "spec": {
+        "footprint": [8, 15],
+        "height": 7.5,
+        "tris": 20000,
+        "textures": "2048 px PBR (base colour, normal, ORM)",
+        "notes": "Scrapjaw's town hall: the bow section of a landing barge set down upright on its keel, 15 m long, with a ramp door cut into the +Z end, patched hull plates, ribs showing through holes, lit yellow portholes, chimney pipes and a scrap banner. The town's silhouette from afar. Forsaken style: everything salvaged from the first landing barges and re-welded by hand, mismatched rusted plates (#6b5a3a drab, #c46a2b rust-orange paint), exposed rivets, chains, warm yellow emissive lamps and fire light (#ffcf6b); crude, heavy and patched, never clean."
+      },
+      "fit": "footprint",
+      "collider": "box",
+      "castShadow": true
+    },
+    "forsaken.shack": {
+      "category": "structure",
+      "status": "requested",
+      "file": null,
+      "faction": "forsaken",
+      "placeholder": {
+        "shape": "shack"
+      },
+      "spec": {
+        "footprint": [6, 5],
+        "height": 3.6,
+        "tris": 8000,
+        "textures": "1024 px PBR (base colour, normal, ORM)",
+        "notes": "Living shack: walls of rusted plates and corrugated sheet on a scaffold frame, a lean-to roof weighted with tyres and junk, a door and a glowing yellow window on the +Z side, a stovepipe. Forsaken style: everything salvaged from the first landing barges and re-welded by hand, mismatched rusted plates (#6b5a3a drab, #c46a2b rust-orange paint), exposed rivets, chains, warm yellow emissive lamps and fire light (#ffcf6b); crude, heavy and patched, never clean."
+      },
+      "fit": "footprint",
+      "collider": "box",
+      "castShadow": true
+    },
+    "forsaken.crane": {
+      "category": "structure",
+      "status": "requested",
+      "file": null,
+      "faction": "forsaken",
+      "placeholder": {
+        "shape": "crane"
+      },
+      "spec": {
+        "footprint": [4, 4],
+        "height": 17,
+        "tris": 8000,
+        "textures": "1024 px PBR (base colour, normal, ORM)",
+        "notes": "Salvage crane: a 17 m lattice tower on a heavy base (the 4 x 4 m footprint is the base), a long boom reaching about 10 m toward +Z with a hook and chains, a cab with a yellow lamp, rust-orange paint over rust. Forsaken style: everything salvaged from the first landing barges and re-welded by hand, mismatched rusted plates (#6b5a3a drab, #c46a2b rust-orange paint), exposed rivets, chains, warm yellow emissive lamps and fire light (#ffcf6b); crude, heavy and patched, never clean."
+      },
+      "fit": "footprint",
+      "collider": "box",
+      "castShadow": true
+    },
+    "forsaken.junk_pile": {
+      "category": "prop",
+      "status": "requested",
+      "file": null,
+      "faction": "forsaken",
+      "placeholder": {
+        "shape": "junk_pile"
+      },
+      "spec": {
+        "footprint": [4.4, 4.4],
+        "height": 2.2,
+        "tris": 2000,
+        "textures": "512 px PBR (base colour, normal, ORM)",
+        "notes": "Heap of sorted scrap: bent plates, pipe, a cracked engine block, cable drums and crates, rust and grime; varied silhouettes (three variants welcome). Forsaken style: everything salvaged from the first landing barges and re-welded by hand, mismatched rusted plates (#6b5a3a drab, #c46a2b rust-orange paint), exposed rivets, chains, warm yellow emissive lamps and fire light (#ffcf6b); crude, heavy and patched, never clean."
+      },
+      "fit": "footprint",
+      "collider": "circle",
+      "castShadow": true
+    },
+    "forsaken.fire_barrel": {
+      "category": "prop",
+      "status": "requested",
+      "file": null,
+      "faction": "forsaken",
+      "placeholder": {
+        "shape": "fire_barrel"
+      },
+      "spec": {
+        "footprint": [0.8, 0.8],
+        "height": 1.1,
+        "tris": 2000,
+        "textures": "512 px PBR (base colour, normal, ORM)",
+        "notes": "Fire barrel: a holed steel drum with burning scrap inside (emissive orange-yellow embers and a flame card), scorched rim. Forsaken style: everything salvaged from the first landing barges and re-welded by hand, mismatched rusted plates (#6b5a3a drab, #c46a2b rust-orange paint), exposed rivets, chains, warm yellow emissive lamps and fire light (#ffcf6b); crude, heavy and patched, never clean."
+      },
+      "fit": "footprint",
+      "collider": "circle",
+      "castShadow": true
+    },
+    "forsaken.banner": {
+      "category": "prop",
+      "status": "requested",
+      "file": null,
+      "faction": "forsaken",
+      "placeholder": {
+        "shape": "banner",
+        "emblem": "ring",
+        "style": "tattered"
+      },
+      "spec": {
+        "footprint": [1.6, 0.4],
+        "height": 7,
+        "tris": 2000,
+        "textures": "512 px PBR (base colour, normal, ORM)",
+        "notes": "Forsaken flag: a pipe pole with a tattered drab-brown cloth, the crude rust-orange ring-and-bar mark painted on it, frayed hem and holes, a yellow lamp hung from the crossbar."
+      },
+      "fit": "footprint",
+      "collider": "box",
+      "castShadow": true
+    },
+    "ascendancy.spire": {
+      "category": "centrepiece",
+      "status": "requested",
+      "file": null,
+      "faction": "ascendancy",
+      "placeholder": {
+        "shape": "spire"
+      },
+      "spec": {
+        "footprint": [9, 9],
+        "height": 44,
+        "tris": 20000,
+        "textures": "2048 px PBR (base colour, normal, ORM)",
+        "notes": "Meridian Spire: a 44 m tapering white tower on a stepped base, cyan light seams running up its faces, three levitating rings around it at different heights, a crystal focus glowing at the tip. The tallest human landmark on the Frontier; must read from 500 m. Ascendancy style: precise high technology, seamless white composite panels (#d9dde3) with thin grey seams, cyan light lines and energy glass (#39c6d6, emissive #7ff3ff), smooth curves, levitating parts, no rust."
+      },
+      "fit": "footprint",
+      "collider": "circle",
+      "castShadow": true
+    },
+    "ascendancy.dome": {
+      "category": "structure",
+      "status": "requested",
+      "file": null,
+      "faction": "ascendancy",
+      "placeholder": {
+        "shape": "glass_dome"
+      },
+      "spec": {
+        "footprint": [9, 9],
+        "height": 5.2,
+        "tris": 8000,
+        "textures": "1024 px PBR (base colour, normal, ORM)",
+        "notes": "Laboratory dome: a white ring base with a cyan-tinted glass hemisphere on a hex frame, instruments and soft cyan light inside, a door facing +Z. Ascendancy style: precise high technology, seamless white composite panels (#d9dde3) with thin grey seams, cyan light lines and energy glass (#39c6d6, emissive #7ff3ff), smooth curves, levitating parts, no rust."
+      },
+      "fit": "footprint",
+      "collider": "circle",
+      "castShadow": true
+    },
+    "ascendancy.lab": {
+      "category": "structure",
+      "status": "requested",
+      "file": null,
+      "faction": "ascendancy",
+      "placeholder": {
+        "shape": "lab_module"
+      },
+      "spec": {
+        "footprint": [10, 5.5],
+        "height": 4.2,
+        "tris": 8000,
+        "textures": "1024 px PBR (base colour, normal, ORM)",
+        "notes": "Research module: a sleek white capsule building with rounded ends, a continuous cyan window band, a sliding door on +Z and hover-pads beneath. Ascendancy style: precise high technology, seamless white composite panels (#d9dde3) with thin grey seams, cyan light lines and energy glass (#39c6d6, emissive #7ff3ff), smooth curves, levitating parts, no rust."
+      },
+      "fit": "footprint",
+      "collider": "box",
+      "castShadow": true
+    },
+    "ascendancy.pylon": {
+      "category": "structure",
+      "status": "requested",
+      "file": null,
+      "faction": "ascendancy",
+      "placeholder": {
+        "shape": "pylon"
+      },
+      "spec": {
+        "footprint": [1.4, 1.4],
+        "height": 10,
+        "tris": 2000,
+        "textures": "512 px PBR (base colour, normal, ORM)",
+        "notes": "Perimeter pylon: a slim tapering white mast, 10 m, with a floating cyan energy crystal at the top and a ring of cyan lights at its base. Ascendancy style: precise high technology, seamless white composite panels (#d9dde3) with thin grey seams, cyan light lines and energy glass (#39c6d6, emissive #7ff3ff), smooth curves, levitating parts, no rust."
+      },
+      "fit": "footprint",
+      "collider": "circle",
+      "castShadow": true
+    },
+    "ascendancy.plaza": {
+      "category": "ground",
+      "status": "requested",
+      "file": null,
+      "faction": "ascendancy",
+      "placeholder": {
+        "shape": "hex_plaza"
+      },
+      "spec": {
+        "footprint": [30, 30],
+        "height": 0.3,
+        "tris": 8000,
+        "textures": "1024 px PBR (base colour, normal, ORM)",
+        "notes": "The spire's plaza: a 30 m hexagonal platform of white composite tiles, cyan light lines along the seams and a path toward +Z; flat (0.3 m high, bevelled edge). Receives shadows, casts none. Ascendancy style: precise high technology, seamless white composite panels (#d9dde3) with thin grey seams, cyan light lines and energy glass (#39c6d6, emissive #7ff3ff), smooth curves, levitating parts, no rust."
+      },
+      "fit": "footprint",
+      "collider": "none",
+      "castShadow": false
+    },
+    "voidborn.bone_fence": {
+      "category": "wall",
+      "status": "requested",
+      "file": null,
+      "faction": "voidborn",
+      "placeholder": {
+        "shape": "bone_fence"
+      },
+      "spec": {
+        "footprint": [11.6, 1.0],
+        "height": 2.4,
+        "tris": 8000,
+        "textures": "1024 px PBR (base colour, normal, ORM)",
+        "notes": "Bone fence: an 11.6 m run of giant rib bones driven into the ground, lashed with hide strips and sinew, skull trophies on a few posts. Ends overlap the next run. Voidborn style: alien marauders; jagged chitin and black volcanic glass (#3a1d4a), stretched hides, bones and trophies, violet emissive cracks and fires (#a53cd6, #d27bff); asymmetric and predatory."
+      },
+      "fit": "footprint",
+      "collider": "box",
+      "castShadow": true
+    },
+    "voidborn.spike": {
+      "category": "structure",
+      "status": "requested",
+      "file": null,
+      "faction": "voidborn",
+      "placeholder": {
+        "shape": "void_spike"
+      },
+      "spec": {
+        "footprint": [1.8, 1.8],
+        "height": 9,
+        "tris": 2000,
+        "textures": "512 px PBR (base colour, normal, ORM)",
+        "notes": "Palisade spike: a 9 m jagged, curved violet-black spike of glassy chitin with violet glowing cracks, leaning outward (+Z). Variants with broken tips welcome. Voidborn style: alien marauders; jagged chitin and black volcanic glass (#3a1d4a), stretched hides, bones and trophies, violet emissive cracks and fires (#a53cd6, #d27bff); asymmetric and predatory."
+      },
+      "fit": "footprint",
+      "collider": "circle",
+      "castShadow": true
+    },
+    "voidborn.tent": {
+      "category": "structure",
+      "status": "requested",
+      "file": null,
+      "faction": "voidborn",
+      "placeholder": {
+        "shape": "hide_tent"
+      },
+      "spec": {
+        "footprint": [6.4, 6.4],
+        "height": 4.6,
+        "tris": 8000,
+        "textures": "1024 px PBR (base colour, normal, ORM)",
+        "notes": "Raider tent: dark hides stretched over a cone of curved bone poles that cross at the top, an entrance flap on +Z with violet light inside, trophies tied to the poles. Voidborn style: alien marauders; jagged chitin and black volcanic glass (#3a1d4a), stretched hides, bones and trophies, violet emissive cracks and fires (#a53cd6, #d27bff); asymmetric and predatory."
+      },
+      "fit": "footprint",
+      "collider": "circle",
+      "castShadow": true
+    },
+    "voidborn.totem": {
+      "category": "centrepiece",
+      "status": "requested",
+      "file": null,
+      "faction": "voidborn",
+      "placeholder": {
+        "shape": "void_totem"
+      },
+      "spec": {
+        "footprint": [3, 3],
+        "height": 11,
+        "tris": 20000,
+        "textures": "2048 px PBR (base colour, normal, ORM)",
+        "notes": "War totem: an 11 m cluster of jagged black spikes bound with hide and chains, a huge horned skull near the top, violet fire burning in its eye sockets and cracks. The camp's silhouette from afar. Voidborn style: alien marauders; jagged chitin and black volcanic glass (#3a1d4a), stretched hides, bones and trophies, violet emissive cracks and fires (#a53cd6, #d27bff); asymmetric and predatory."
+      },
+      "fit": "footprint",
+      "collider": "circle",
+      "castShadow": true
+    },
+    "voidborn.firepit": {
+      "category": "prop",
+      "status": "requested",
+      "file": null,
+      "faction": "voidborn",
+      "placeholder": {
+        "shape": "firepit"
+      },
+      "spec": {
+        "footprint": [3.2, 3.2],
+        "height": 1.4,
+        "tris": 2000,
+        "textures": "512 px PBR (base colour, normal, ORM)",
+        "notes": "Fire pit: a ring of black glass stones around violet alien flames (emissive flame cards and embers), a spit of bones across it. Voidborn style: alien marauders; jagged chitin and black volcanic glass (#3a1d4a), stretched hides, bones and trophies, violet emissive cracks and fires (#a53cd6, #d27bff); asymmetric and predatory."
+      },
+      "fit": "footprint",
+      "collider": "circle",
+      "castShadow": true
+    },
+    "voidborn.bone_pile": {
+      "category": "prop",
+      "status": "requested",
+      "file": null,
+      "faction": "voidborn",
+      "placeholder": {
+        "shape": "bone_pile"
+      },
+      "spec": {
+        "footprint": [2.6, 2.6],
+        "height": 1.2,
+        "tris": 2000,
+        "textures": "512 px PBR (base colour, normal, ORM)",
+        "notes": "Trophy pile: bones, a few human helmets and stripped armour plates heaped together, a violet-glowing shard. Voidborn style: alien marauders; jagged chitin and black volcanic glass (#3a1d4a), stretched hides, bones and trophies, violet emissive cracks and fires (#a53cd6, #d27bff); asymmetric and predatory."
+      },
+      "fit": "footprint",
+      "collider": "circle",
+      "castShadow": true
+    },
+    "voidborn.banner": {
+      "category": "prop",
+      "status": "requested",
+      "file": null,
+      "faction": "voidborn",
+      "placeholder": {
+        "shape": "banner",
+        "emblem": "claw",
+        "style": "hide"
+      },
+      "spec": {
+        "footprint": [1.6, 0.4],
+        "height": 7,
+        "tris": 2000,
+        "textures": "512 px PBR (base colour, normal, ORM)",
+        "notes": "Voidborn war banner: a bone pole with a crossbar of horn, a ragged dark-violet hide banner daubed with the violet three-claw mark, hung with teeth; a violet glow shard at the top."
+      },
+      "fit": "footprint",
+      "collider": "box",
+      "castShadow": true
+    },
+    "covenant.wall": {
+      "category": "wall",
+      "status": "requested",
+      "file": null,
+      "faction": "obsidian",
+      "placeholder": {
+        "shape": "monolith_wall"
+      },
+      "spec": {
+        "footprint": [14.9, 2.8],
+        "height": 10,
+        "tris": 8000,
+        "textures": "1024 px PBR (base colour, normal, ORM)",
+        "notes": "Citadel wall segment, 14.9 m long and 10 m high: a monolithic black slab with battered faces, a row of tall red light slits and a stepped crest. Ends overlap the next segment in a ring. Covenant style: monolithic alien architecture of polished black stone and dark metal (#141416), razor-straight edges and battered (inward-leaning) faces, narrow vertical light slits glowing red (#b3201c, emissive #ff3b2a); austere, disciplined, intimidating; no decoration beyond light."
+      },
+      "fit": "footprint",
+      "collider": "box",
+      "castShadow": true
+    },
+    "covenant.tower": {
+      "category": "structure",
+      "status": "requested",
+      "file": null,
+      "faction": "obsidian",
+      "placeholder": {
+        "shape": "monolith_tower"
+      },
+      "spec": {
+        "footprint": [5, 5],
+        "height": 16,
+        "tris": 8000,
+        "textures": "1024 px PBR (base colour, normal, ORM)",
+        "notes": "Citadel tower: a 16 m tapering black prism with a pointed crown, vertical red slits on every face and a red beacon at the top. Covenant style: monolithic alien architecture of polished black stone and dark metal (#141416), razor-straight edges and battered (inward-leaning) faces, narrow vertical light slits glowing red (#b3201c, emissive #ff3b2a); austere, disciplined, intimidating; no decoration beyond light."
+      },
+      "fit": "footprint",
+      "collider": "box",
+      "castShadow": true
+    },
+    "covenant.keep": {
+      "category": "centrepiece",
+      "status": "requested",
+      "file": null,
+      "faction": "obsidian",
+      "placeholder": {
+        "shape": "monolith_keep"
+      },
+      "spec": {
+        "footprint": [13, 13],
+        "height": 26,
+        "tris": 20000,
+        "textures": "2048 px PBR (base colour, normal, ORM)",
+        "notes": "The keep: a 26 m stepped black ziggurat-tower with a tall red-lit gate on +Z, red slits on every tier and a crown of blade-like fins glowing red at the top. The Covenant's landmark from 500 m. Covenant style: monolithic alien architecture of polished black stone and dark metal (#141416), razor-straight edges and battered (inward-leaning) faces, narrow vertical light slits glowing red (#b3201c, emissive #ff3b2a); austere, disciplined, intimidating; no decoration beyond light."
+      },
+      "fit": "footprint",
+      "collider": "box",
+      "castShadow": true
+    },
+    "covenant.obelisk": {
+      "category": "structure",
+      "status": "requested",
+      "file": null,
+      "faction": "obsidian",
+      "placeholder": {
+        "shape": "obelisk"
+      },
+      "spec": {
+        "footprint": [1.6, 1.6],
+        "height": 10,
+        "tris": 2000,
+        "textures": "512 px PBR (base colour, normal, ORM)",
+        "notes": "Blade obelisk: a 10 m knife-edged black monolith with a single glowing red line up its +Z face. Covenant style: monolithic alien architecture of polished black stone and dark metal (#141416), razor-straight edges and battered (inward-leaning) faces, narrow vertical light slits glowing red (#b3201c, emissive #ff3b2a); austere, disciplined, intimidating; no decoration beyond light."
+      },
+      "fit": "footprint",
+      "collider": "box",
+      "castShadow": true
+    },
+    "covenant.banner": {
+      "category": "prop",
+      "status": "requested",
+      "file": null,
+      "faction": "obsidian",
+      "placeholder": {
+        "shape": "banner",
+        "emblem": "blade",
+        "style": "long"
+      },
+      "spec": {
+        "footprint": [1.6, 0.4],
+        "height": 9,
+        "tris": 2000,
+        "textures": "512 px PBR (base colour, normal, ORM)",
+        "notes": "Covenant standard: a black metal pole with a long narrow black banner bearing the red blade sigil, straight hem with a red glowing tip."
+      },
+      "fit": "footprint",
+      "collider": "box",
+      "castShadow": true
+    },
+    "swarm.mound": {
+      "category": "centrepiece",
+      "status": "requested",
+      "file": null,
+      "faction": "collective",
+      "placeholder": {
+        "shape": "hive_mound"
+      },
+      "spec": {
+        "footprint": [12, 12],
+        "height": 7.5,
+        "tris": 20000,
+        "textures": "2048 px PBR (base colour, normal, ORM)",
+        "notes": "Brood mound: a lumpy 7.5 m dome of hardened resin and flesh, ridged like a termite mound, glowing lime vents and burrow mouths around its base, veins running down its sides. Also used at half scale for small mounds. Collective style: biological swarm growth; wet olive-black flesh and chitin (#3f4a1d), ridged and veined, translucent lime sacs and pores glowing from inside (#9fd23c, emissive #c8ff4a); nothing built, all grown."
+      },
+      "fit": "footprint",
+      "collider": "circle",
+      "castShadow": true
+    },
+    "swarm.sac": {
+      "category": "prop",
+      "status": "requested",
+      "file": null,
+      "faction": "collective",
+      "placeholder": {
+        "shape": "egg_sacs"
+      },
+      "spec": {
+        "footprint": [2.2, 2.2],
+        "height": 1.8,
+        "tris": 2000,
+        "textures": "512 px PBR (base colour, normal, ORM)",
+        "notes": "Egg sacs: a cluster of four to six translucent glowing lime sacs on a fleshy root mass, faintly pulsing. Collective style: biological swarm growth; wet olive-black flesh and chitin (#3f4a1d), ridged and veined, translucent lime sacs and pores glowing from inside (#9fd23c, emissive #c8ff4a); nothing built, all grown."
+      },
+      "fit": "footprint",
+      "collider": "circle",
+      "castShadow": true
+    },
+    "swarm.tendril": {
+      "category": "prop",
+      "status": "requested",
+      "file": null,
+      "faction": "collective",
+      "placeholder": {
+        "shape": "tendril"
+      },
+      "spec": {
+        "footprint": [1.2, 1.2],
+        "height": 6,
+        "tris": 2000,
+        "textures": "512 px PBR (base colour, normal, ORM)",
+        "notes": "Tendril: a 6 m curved, tapering ridged stalk growing out of the ground, glowing lime pores along it and a bulb at the tip. Several bend variants welcome. Collective style: biological swarm growth; wet olive-black flesh and chitin (#3f4a1d), ridged and veined, translucent lime sacs and pores glowing from inside (#9fd23c, emissive #c8ff4a); nothing built, all grown."
+      },
+      "fit": "footprint",
+      "collider": "circle",
+      "castShadow": true
+    },
+    "crash.hull_fore": {
+      "category": "centrepiece",
+      "status": "requested",
+      "file": null,
+      "placeholder": {
+        "shape": "hull_fore"
+      },
+      "spec": {
+        "footprint": [13, 28],
+        "height": 12,
+        "tris": 20000,
+        "textures": "2048 px PBR (base colour, normal, ORM)",
+        "notes": "The Fallen Star, bow section: 28 m of a colony ship's forward hull lying in the crater, rolled about 15 degrees, bow (+Z) ploughed into the ground, the torn break at -Z showing decks, ribs and cables, rows of dark windows, the bridge canopy shattered. May extend 2 m below its origin (it is half buried). Colony-fleet ship style: off-white and grey hull plating gone sooty and scorched, faded red fleet stripes and registry stencils, exposed ribs and torn decks where it broke, a few amber emergency lights still lit, orange embers in the burnt sections."
+      },
+      "fit": "footprint",
+      "collider": "box",
+      "castShadow": true
+    },
+    "crash.hull_aft": {
+      "category": "centrepiece",
+      "status": "requested",
+      "file": null,
+      "placeholder": {
+        "shape": "hull_aft"
+      },
+      "spec": {
+        "footprint": [14, 24],
+        "height": 13,
+        "tris": 20000,
+        "textures": "2048 px PBR (base colour, normal, ORM)",
+        "notes": "The Fallen Star, aft section: 24 m of the stern with the torn break facing +Z, cargo decks spilling out, two huge engine bells at -Z, scorch marks and an amber emergency light by the breach. May extend 2 m below its origin. Colony-fleet ship style: off-white and grey hull plating gone sooty and scorched, faded red fleet stripes and registry stencils, exposed ribs and torn decks where it broke, a few amber emergency lights still lit, orange embers in the burnt sections."
+      },
+      "fit": "footprint",
+      "collider": "box",
+      "castShadow": true
+    },
+    "crash.nacelle": {
+      "category": "structure",
+      "status": "requested",
+      "file": null,
+      "placeholder": {
+        "shape": "engine_nacelle"
+      },
+      "spec": {
+        "footprint": [6, 15],
+        "height": 6,
+        "tris": 8000,
+        "textures": "1024 px PBR (base colour, normal, ORM)",
+        "notes": "Torn-off engine nacelle: a 15 m cylindrical engine pod lying on its side, its bell cracked and faintly glowing orange inside, cooling fins and severed pylon struts. Colony-fleet ship style: off-white and grey hull plating gone sooty and scorched, faded red fleet stripes and registry stencils, exposed ribs and torn decks where it broke, a few amber emergency lights still lit, orange embers in the burnt sections."
+      },
+      "fit": "footprint",
+      "collider": "box",
+      "castShadow": true
+    },
+    "crash.plate": {
+      "category": "prop",
+      "status": "requested",
+      "file": null,
+      "placeholder": {
+        "shape": "hull_plate"
+      },
+      "spec": {
+        "footprint": [3.6, 2.4],
+        "height": 1.4,
+        "tris": 2000,
+        "textures": "512 px PBR (base colour, normal, ORM)",
+        "notes": "Hull fragment: a curved, buckled hull plate with ribs on its back, stuck into the ground at an angle, scorched edges and a fragment of red stripe. Colony-fleet ship style: off-white and grey hull plating gone sooty and scorched, faded red fleet stripes and registry stencils, exposed ribs and torn decks where it broke, a few amber emergency lights still lit, orange embers in the burnt sections."
+      },
+      "fit": "footprint",
+      "collider": "box",
+      "castShadow": true
+    },
+    "crash.debris": {
+      "category": "prop",
+      "status": "requested",
+      "file": null,
+      "placeholder": {
+        "shape": "debris_heap"
+      },
+      "spec": {
+        "footprint": [3, 3],
+        "height": 1.6,
+        "tris": 2000,
+        "textures": "512 px PBR (base colour, normal, ORM)",
+        "notes": "Debris heap: twisted beams, a cracked tank, cable bundles and a deck grating, partly sunk in ash, a smoulder of orange embers. Colony-fleet ship style: off-white and grey hull plating gone sooty and scorched, faded red fleet stripes and registry stencils, exposed ribs and torn decks where it broke, a few amber emergency lights still lit, orange embers in the burnt sections."
+      },
+      "fit": "footprint",
+      "collider": "circle",
+      "castShadow": true
+    },
+    "wreck.lander": {
+      "category": "structure",
+      "status": "requested",
+      "file": null,
+      "placeholder": {
+        "shape": "dropship"
+      },
+      "spec": {
+        "footprint": [7, 15],
+        "height": 6.5,
+        "tris": 8000,
+        "textures": "1024 px PBR (base colour, normal, ORM)",
+        "notes": "Downed dropship: a 15 m armoured lander lying on its side in a small crater, cockpit canopy (+Z) cracked, one wing crumpled under it and the other pointing at the sky, the side hatch hanging open, engines at -Z scorched; olive-grey military paint over the fleet's off-white. Colony-fleet ship style: off-white and grey hull plating gone sooty and scorched, faded red fleet stripes and registry stencils, exposed ribs and torn decks where it broke, a few amber emergency lights still lit, orange embers in the burnt sections."
+      },
+      "fit": "footprint",
+      "collider": "box",
+      "castShadow": true
+    },
+    "wreck.wing": {
+      "category": "prop",
+      "status": "requested",
+      "file": null,
+      "placeholder": {
+        "shape": "wing_fragment"
+      },
+      "spec": {
+        "footprint": [5, 2.4],
+        "height": 1.4,
+        "tris": 2000,
+        "textures": "512 px PBR (base colour, normal, ORM)",
+        "notes": "Broken dropship wing: a 5 m wing section with a torn root, a landing-light pod and a faded red stripe, half buried. Colony-fleet ship style: off-white and grey hull plating gone sooty and scorched, faded red fleet stripes and registry stencils, exposed ribs and torn decks where it broke, a few amber emergency lights still lit, orange embers in the burnt sections."
+      },
+      "fit": "footprint",
+      "collider": "box",
+      "castShadow": true
+    },
+    "ruin.module": {
+      "category": "structure",
+      "status": "requested",
+      "file": null,
+      "faction": "ascendancy",
+      "placeholder": {
+        "shape": "ruin_module"
+      },
+      "spec": {
+        "footprint": [9, 5],
+        "height": 3.6,
+        "tris": 8000,
+        "textures": "1024 px PBR (base colour, normal, ORM)",
+        "notes": "Cracked research module: a 9 m white lab module with a collapsed corner, a door on +Z jammed half open, smashed window band with a few cyan panels still flickering. Abandoned Ascendancy research station: white composite panels now cracked, stained and scorched, broken cyan glass, dead light lines with one or two flickering cyan panels, collapsed sections, ash drifted against the walls."
+      },
+      "fit": "footprint",
+      "collider": "box",
+      "castShadow": true
+    },
+    "ruin.dome": {
+      "category": "structure",
+      "status": "requested",
+      "file": null,
+      "faction": "ascendancy",
+      "placeholder": {
+        "shape": "ruin_dome"
+      },
+      "spec": {
+        "footprint": [13, 13],
+        "height": 6,
+        "tris": 8000,
+        "textures": "1024 px PBR (base colour, normal, ORM)",
+        "notes": "Collapsed dome: the white ring base and half the hex frame of a 13 m glass dome still standing, the rest fallen inward, glass shards heaped inside with a faint cyan glow. Abandoned Ascendancy research station: white composite panels now cracked, stained and scorched, broken cyan glass, dead light lines with one or two flickering cyan panels, collapsed sections, ash drifted against the walls."
+      },
+      "fit": "footprint",
+      "collider": "circle",
+      "castShadow": true
+    },
+    "ruin.antenna": {
+      "category": "structure",
+      "status": "requested",
+      "file": null,
+      "faction": "ascendancy",
+      "placeholder": {
+        "shape": "antenna_mast"
+      },
+      "spec": {
+        "footprint": [3, 3],
+        "height": 17,
+        "tris": 8000,
+        "textures": "1024 px PBR (base colour, normal, ORM)",
+        "notes": "Bent antenna: a 17 m white lattice mast kinked two thirds up, its dish hanging by cables, a dim red warning light still blinking at the top. Abandoned Ascendancy research station: white composite panels now cracked, stained and scorched, broken cyan glass, dead light lines with one or two flickering cyan panels, collapsed sections, ash drifted against the walls."
+      },
+      "fit": "footprint",
+      "collider": "box",
+      "castShadow": true
+    },
+    "outpost.hut": {
+      "category": "structure",
+      "status": "requested",
+      "file": null,
+      "placeholder": {
+        "shape": "prefab_hut"
+      },
+      "spec": {
+        "footprint": [7.5, 4.2],
+        "height": 3.3,
+        "tris": 8000,
+        "textures": "1024 px PBR (base colour, normal, ORM)",
+        "notes": "Prefab survey hut: a ribbed half-cylinder shelter on a raised floor with an end door on +Z, an orange stripe, a small window, roof vents and a dented air unit. First-landing survey kit: prefabricated off-white and grey panels with bright orange survey stripes and reflective markings, stencilled \"KEPLER SURVEY\", worn and stripped, a few amber lamps."
+      },
+      "fit": "footprint",
+      "collider": "box",
+      "castShadow": true
+    },
+    "outpost.mast": {
+      "category": "structure",
+      "status": "requested",
+      "file": null,
+      "placeholder": {
+        "shape": "comms_mast"
+      },
+      "spec": {
+        "footprint": [2.8, 2.8],
+        "height": 13,
+        "tris": 8000,
+        "textures": "1024 px PBR (base colour, normal, ORM)",
+        "notes": "Comms mast: a 13 m tripod lattice mast with a dish and whip antennas, guy cables, an equipment box at the base and a blinking red light on top. First-landing survey kit: prefabricated off-white and grey panels with bright orange survey stripes and reflective markings, stencilled \"KEPLER SURVEY\", worn and stripped, a few amber lamps."
+      },
+      "fit": "footprint",
+      "collider": "box",
+      "castShadow": true
+    },
+    "deposit.ferrite": {
+      "category": "deposit",
+      "status": "requested",
+      "file": null,
+      "placeholder": {
+        "shape": "ore_vein"
+      },
+      "spec": {
+        "footprint": [2.4, 2.4],
+        "height": 1.4,
+        "tris": 2000,
+        "textures": "512 px PBR (base colour, normal, ORM)",
+        "notes": "Ferrite ore outcrop: dark basalt-like rock broken into blocky chunks, with streaks and nodules of rusty orange metallic ore (metallic, rough) catching the light. Reads as \"minable metal\" at 60 m. Scaled down by the game as it is mined."
+      },
+      "fit": "footprint",
+      "collider": "none",
+      "castShadow": true
+    },
+    "deposit.crystal": {
+      "category": "deposit",
+      "status": "requested",
+      "file": null,
+      "placeholder": {
+        "shape": "crystal_deposit"
+      },
+      "spec": {
+        "footprint": [2.2, 2.2],
+        "height": 2.2,
+        "tris": 2000,
+        "textures": "512 px PBR (base colour, normal, ORM)",
+        "notes": "Crystal cluster: a dozen hexagonal cyan crystals of different sizes bursting from a rock base, translucent with an emissive core (#6be4ee). Scaled down by the game as it is mined."
+      },
+      "fit": "footprint",
+      "collider": "none",
+      "castShadow": true
+    },
+    "deposit.salvage": {
+      "category": "deposit",
+      "status": "requested",
+      "file": null,
+      "placeholder": {
+        "shape": "salvage_heap"
+      },
+      "spec": {
+        "footprint": [2.6, 2.6],
+        "height": 1.2,
+        "tris": 2000,
+        "textures": "512 px PBR (base colour, normal, ORM)",
+        "notes": "Salvage cache: a heap of usable hull plates, a cracked supply crate, cable and a broken machine part, an amber-orange tag light (#ffa94d) marking it. Scaled down by the game as it is stripped."
+      },
+      "fit": "footprint",
+      "collider": "none",
+      "castShadow": true
+    },
+    "deposit.biomass": {
+      "category": "deposit",
+      "status": "requested",
+      "file": null,
+      "placeholder": {
+        "shape": "biomass_pods"
+      },
+      "spec": {
+        "footprint": [2.4, 2.4],
+        "height": 1.4,
+        "tris": 2000,
+        "textures": "512 px PBR (base colour, normal, ORM)",
+        "notes": "Biomass growth: a clump of swollen green pods and fleshy fronds on a root mat, the pods glowing faint lime from inside (#9fd23c). Scaled down by the game as it is harvested."
+      },
+      "fit": "footprint",
+      "collider": "none",
+      "castShadow": true
+    },
+    "build.beacon": {
+      "category": "build",
+      "status": "requested",
+      "file": null,
+      "faction": "player",
+      "placeholder": {
+        "shape": "beacon"
+      },
+      "spec": {
+        "footprint": [3.2, 3.2],
+        "height": 7,
+        "tris": 8000,
+        "textures": "1024 px PBR (base colour, normal, ORM)",
+        "notes": "Claim beacon (structures.json \"beacon\"): a 7 m signal mast on a tripod of hazard-striped legs, a rotating beacon head glowing in the owner's glow colour (\"faction_glow\"), a banner plate in the owner's primary colour, cable spools at the base. Last Light colony kit: rusted steel plating over dark gunmetal, amber and orange emissive lamps, red panels and banners with the white triple-chevron emblem, yellow-black hazard stripes."
+      },
+      "fit": "footprint",
+      "collider": "circle",
+      "castShadow": true
+    },
+    "build.extractor": {
+      "category": "build",
+      "status": "requested",
+      "file": null,
+      "faction": "player",
+      "placeholder": {
+        "shape": "extractor"
+      },
+      "spec": {
+        "footprint": [3.6, 3.6],
+        "height": 4.5,
+        "tris": 8000,
+        "textures": "1024 px PBR (base colour, normal, ORM)",
+        "notes": "Extractor rig (structures.json \"extractor\"): a compact drilling rig with a derrick frame, a drill shaft into the ground, a hopper and an amber work lamp, hazard-striped guards. Last Light colony kit: rusted steel plating over dark gunmetal, amber and orange emissive lamps, red panels and banners with the white triple-chevron emblem, yellow-black hazard stripes."
+      },
+      "fit": "footprint",
+      "collider": "circle",
+      "castShadow": true
+    }
+  }
+}
