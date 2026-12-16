@@ -173,6 +173,97 @@ async function main() {
       s = await S(page);
       check('found a faction', s.player.founded && s.allegiance === 'player', `${s.player.name} founded=${s.player.founded}`);
 
+      // Build: the menu (B), a claim beacon placed with the ghost (R turns it, E builds), an
+      // extractor that snaps onto a deposit and fills while time passes, collect, save and reload.
+      await page.evaluate(() => window.__LLW.give({ ferrite: 200, salvage: 200, crystal: 40 }));
+      await page.keyboard.press('KeyB');
+      await settle(page, 1, 1);
+      s = await S(page);
+      check('build menu opens with B', s.dialog && s.dialog.title === 'Build' && s.dialog.actions.length >= 2, s.dialog ? s.dialog.actions.map((a) => a.label).join(' | ') : 'no dialog');
+      await shot(page, '14-build-menu');
+      await page.evaluate(() => window.__LLW.dialogAction(0));
+      s = await S(page);
+      check('placement starts', s.placing && s.placing.kind === 'beacon' && !s.modal, JSON.stringify(s.placing));
+      const spot = await page.evaluate(() => {
+        const L = window.__LLW;
+        for (const radius of [160, 200, 240]) {
+          for (let a = 0; a < 360; a += 7) {
+            const x = Math.sin(a * Math.PI / 180) * radius, z = -Math.cos(a * Math.PI / 180) * radius;
+            if (L.build.check('beacon', x, z).ok && !L.territory.controlAt(x, z).owner) return { x, z };
+          }
+        }
+        return null;
+      });
+      check('unclaimed ground takes a beacon', !!spot, JSON.stringify(spot));
+      if (spot) {
+        await page.evaluate(({ x, z }) => window.__LLW.teleport(x, z - 5.1, 0), spot);   // facing +z, the ghost stands on the spot
+        await settle(page, 12, 2);
+        s = await S(page);
+        check('the ghost can build there', s.placing && s.placing.spot && s.placing.spot.ok, JSON.stringify(s.placing) + ' · ' + s.prompt);
+        await page.keyboard.press('KeyR');
+        await settle(page, 1, 1);
+        const rot = (await S(page)).placing.rot;
+        await page.evaluate(() => window.__LLW.camera(200, 24, 16));
+        await settle(page, 2, 1);
+        await shot(page, '15-beacon-ghost');
+        await page.keyboard.press('KeyE');
+        await settle(page, 4, 2);
+        s = await S(page);
+        const beacon = s.structures.find((b) => b.kind === 'beacon');
+        check('E builds the beacon', beacon && !s.placing && Math.abs(rot) > 0.7, `${JSON.stringify(beacon)} rot ${rot.toFixed(2)} · ferrite ${s.inv.ferrite}`);
+        check('the beacon claims the ground', s.territory.owner === 'player', `owner ${s.territory.owner}`);
+        await page.evaluate(() => window.__LLW.teleport(window.__LLW.state().x - 9, window.__LLW.state().z - 9, Math.PI * 0.25));
+        await settle(page, 4, 2);
+        await page.evaluate(() => window.__LLW.camera(45, 18, 14));
+        await settle(page, 3, 2);
+        await shot(page, '16-beacon');
+      }
+      const rig = await page.evaluate(() => {
+        const L = window.__LLW;
+        for (const r of [60, 140, 260, 420]) {
+          for (const d of L.deposits(0, 0, r)) if (L.build.check('extractor', d.x, d.z).ok) return d;
+        }
+        return null;
+      });
+      check('a deposit takes an extractor', !!rig, rig ? `${rig.id} ${rig.resource}` : 'none');
+      if (rig) {
+        await page.evaluate(() => window.__LLW.build.openMenu());
+        await page.evaluate(() => window.__LLW.dialogAction(1));
+        await page.evaluate(({ x, z }) => window.__LLW.teleport(x - 1.5, z - 5.3, 0), rig);   // 1.5 m off: it snaps
+        await settle(page, 12, 2);
+        s = await S(page);
+        check('the extractor ghost snaps onto the deposit', s.placing && s.placing.spot && s.placing.spot.ok && Math.hypot(s.placing.spot.x - rig.x, s.placing.spot.z - rig.z) < 0.01, JSON.stringify(s.placing));
+        const built = await page.evaluate(() => window.__LLW.build.confirm());
+        check('the extractor is built', built.ok, JSON.stringify(built));
+        await page.evaluate(() => window.__LLW.step(0.1, 300));                    // 30 game seconds
+        s = await S(page);
+        const ex = s.structures.find((b) => b.kind === 'extractor');
+        check('the extractor fills', ex && ex.stock >= 3, JSON.stringify(ex));
+        await page.evaluate(() => window.__LLW.camera(160, 20, 12));
+        await settle(page, 3, 2);
+        await shot(page, '17-extractor');
+        const have = s.inv[rig.resource];
+        await page.evaluate(({ x, z }) => window.__LLW.teleport(x, z - 3.2, 0), rig);
+        await settle(page, 4, 2);
+        s = await S(page);
+        check('the extractor is targeted', s.target && s.target.kind === 'structure', JSON.stringify(s.target) + ' · ' + s.prompt);
+        await page.keyboard.press('KeyE');
+        await settle(page, 2, 1);
+        s = await S(page);
+        check('E collects the stockpile', s.inv[rig.resource] >= have + 3, `${rig.resource} ${have} -> ${s.inv[rig.resource]}`);
+      }
+      const savedBuild = await page.evaluate(() => window.__LLW.save());
+      await page.reload();
+      await page.waitForFunction(() => window.__LLW && (window.__LLW.ready || window.__LLW.error), null, { timeout: 180000 });
+      s = await S(page);
+      check('structures survive a reload', savedBuild.ok && s.structures.length === (spot ? 1 : 0) + (rig ? 1 : 0), JSON.stringify(s.structures));
+      if (spot) check('the claim survives a reload', (await page.evaluate(({ x, z }) => window.__LLW.territory.controlAt(x, z).owner, spot)) === 'player');
+      const ex2 = s.structures.find((b) => b.kind === 'extractor');
+      if (ex2) {
+        const d = await page.evaluate((id) => window.__LLW.build.dismantle(id), ex2.id);
+        check('dismantle refunds half', d.ok && d.refund && d.refund.ferrite === 15, JSON.stringify(d));
+      }
+
       // The crash site, the map and the factions panel.
       await page.evaluate(() => window.__LLW.teleport(70, -150, Math.PI * 0.85));
       await settle(page, 25, 2);

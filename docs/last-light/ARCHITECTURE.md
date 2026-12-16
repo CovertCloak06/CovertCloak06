@@ -52,17 +52,18 @@ site/last-light/world/
   src/world/              biomes.js, terrain.js, region.js, scatter.js, collision.js, prefabs.js   (pure)
   src/sim/                factions.js, territory.js, worldsim.js, entities.js, economy.js          (pure)
   src/save/               store.js                                                                (pure)
-  src/game/               player.js, interact.js                                                  (pure)
+  src/game/               player.js, interact.js, build.js, placement.js                          (pure)
   src/render/             renderer.js, terrainview.js, scatterview.js, assets.js, placeholders.js,
-                          landmarkview.js, character.js, camera.js                                (three.js)
+                          landmarkview.js, structureview.js, character.js, camera.js              (three.js)
   src/ui/                 input.js, hud.js, mapview.js                                            (DOM)
-  data/                   factions.json, resources.json, regions/frontier.json, prefabs.json, assets.json
+  data/                   factions.json, resources.json, regions/frontier.json, prefabs.json, assets.json,
+                          structures.json
 tests/world/              node --test unit tests for the pure modules
 ```
 
 ## 5. Boot and frame loop
 
-Boot (`main.js`): read settings, pick the quality tier -> create renderer and scene -> fetch the data files -> `prepareRegion` -> `createTerrain` -> collision world -> entities (authored deposits, procedural deposits for every chunk in bounds, caches) -> factions -> territory -> world sim -> load the save (or start new) and apply it -> catch up offline time -> asset registry -> landmark colliders -> player character -> prebuild the chunks around the player -> HUD, input, camera -> hide the loading screen.
+Boot (`main.js`): read settings, pick the quality tier -> create renderer and scene -> fetch the data files -> `prepareRegion` -> `createTerrain` -> collision world -> entities (authored deposits, procedural deposits for every chunk in bounds, caches) -> factions -> territory -> world sim -> load the save (or start new) and apply it -> catch up offline time -> build system (`init`, then `produce` for the time away) -> asset registry -> landmark colliders -> player character -> prebuild the chunks around the player -> HUD, input, camera -> hide the loading screen.
 
 Each frame (`dt` clamped to 0.1 s; `?paused` stops the clock and `__LLW.step(dt)` advances it):
 1. Input: read axes, drags, zoom, taps and key presses (ignored while a modal is open).
@@ -71,7 +72,7 @@ Each frame (`dt` clamped to 0.1 s; `?paused` stops the clock and `__LLW.step(dt)
 4. Camera: follow, orbit, zoom, terrain collision.
 5. Streaming: chunks (time budget), scatter, landmarks, deposits.
 6. Interaction: nearest interactable, prompt, E, harvest progress; discovery checks.
-7. World sim: accumulate game time, run steps, territory sources.
+7. World sim: accumulate game time, run steps, territory sources; extractor production; structure animation. While placing a structure, step 6 is replaced by the placement ghost and its prompt.
 8. HUD: location, territory chip (4 times a second), compass, minimap (10 times a second), prompt.
 9. Render. Autosave every 30 s, on page hide, and soon after important events.
 
@@ -199,7 +200,17 @@ Entity types now: `deposit { resource, name, max, regen, persist: { amount, t } 
 - `update(dt) -> state`: accelerates toward the wanted velocity, turns toward the move direction (or `faceYaw`), refuses to climb ground steeper than `maxSlopeDeg` (it can always walk down), resolves collisions, clamps to bounds minus `edgeMargin`, sets `y = ground(x, z)`, slows in liquid deeper than `wadeDepth`.
 
 ### game/interact.js
-Integration glue (written by the integrator): nearest interactable (deposits within `INTERACT.range`, prefab interact points), prompts, harvesting, settlement dialogs (donate, trade, join, defect), the colony console (found a faction), caches, discovery.
+Integration glue (written by the integrator): nearest interactable (deposits within `INTERACT.range`, prefab interact points, the player's structures), prompts, harvesting, settlement dialogs (donate, trade, join, defect), the colony console (found a faction, open the build menu), structure dialogs (collect, dismantle), caches, discovery. With `build` set it skips deposits that carry an extractor, and `press` on an extractor with stock collects at once (`{ type: 'collect', resource, amount, text }`); otherwise structures open their dialog (`{ type: 'dialog', id }`).
+
+### game/build.js
+`class BuildSystem({ defs, entities, terrain, region, factions, territory?, worldsim?, collision?, inventory, resources, clock, bus? })`, pure. Structures are entities `{ id: 'bld:N', type: 'structure', kind, x, z, rot, spawned: true, builtAt, persist, depositId?, resource? }`, so they save with the entities and need no save-format change.
+- `init()` after the save is applied: colliders, worked deposits, the id sequence and the claims come back. `produce()` credits the time since each extractor's stamp (call it after `init` for the time away); `update(dt)` calls it every `BUILD_TICK` (2) game seconds.
+- `check(kind, x, z, inv?) -> { ok, reason?, x, z, depositId?, resource?, def }`, in this order: inside the Frontier with a 12 m margin; extractors snap to the nearest deposit within `extract.snap` that has no extractor and is not exhausted; not flooded; slope at most `maxSlope`; clear of every landmark's pad plus `clearance`; `spacing` from the same kind and no overlap with other structures; beacons keep `spacing` from the colony and need clear ground (no road); nothing in the way (collision); beacons only on unclaimed or own ground, extractors anywhere but hostile ground; affordable. Reasons are short sentences for the HUD.
+- `place(kind, x, z, rot) -> { ok, reason?, entity? }` spends the cost and emits `inventory` and `build`. `collect(id) -> { ok, resource, amount }`, `stockOf(id)`, `dismantle(id) -> { ok, refund }` (collects first, refunds `refund` of the cost rounded down, emits `dismantle`). `list()`, `def(kind)`, `defs()`, `isWorked(depositId)`, `menu(inv) -> [{ id, name, summary, costText, affordable }]`, `points()` (interact points of kind `structure`).
+- Claim beacons add `{ id, owner: 'player', x, z, radius, strength }` territory sources through `worldsim.setExtraSources`, so the ground follows the allegiance like the colony's. Extractors fill a stockpile at `extract.rate` per game minute up to `extract.cap`, drawing the deposit down through `harvestDeposit` (an exhausted deposit stops them).
+
+### game/placement.js
+`class BuildPlacement({ build })`, pure: `start(kind)`, `cancel()`, `rotate(dir = 1)` (45 degree steps), `update(px, pz, yaw) -> spot` (the ghost stands `def.radius + PLACE_AHEAD` (3.5 m) in front of the player; `spot = { x, z, rot, ok, reason, def, depositId }`), `prompt() -> { text, ok }`, `confirm()` (builds at the spot; placement ends on success and stays on after a refusal), `active`, `kind`, `rot`, `spot`. Keys (main.js): B opens the build menu or cancels placement, E builds, R turns, Esc cancels; on touch the Build button and the interact button do the same, and a tap walks.
 
 ### render/renderer.js
 `createRenderer({ canvas, quality, atmosphere }) -> { renderer, scene, camera, sun, setQuality(tier), resize(), render(), followShadow(x, z), stats() }`: WebGL2 renderer (ACES tone mapping, sRGB output), fog, sky dome with the planet, hemisphere and sun lights, a sun shadow that follows the player and snaps to texels, optional bloom on high.
@@ -230,6 +241,9 @@ Integration glue (written by the integrator): nearest interactable (deposits wit
 - `class LandmarkManager({ scene, terrain, region, prefabs, slots, assets, factions, collision, seed })`: `registerColliders()` (all landmarks, from pure expansion, at boot), `update(px, pz)` (builds the visuals of landmarks within `landmarkDist`, one at a time, asynchronously; hides them beyond), `interactables() -> [...]` (all landmarks' interact points, available before any visual is built), `expansion(id)`, `setQuality(tier)`, `stats()`.
 - `class DepositView({ scene, terrain, entities, assets })`: `update(px, pz, now)` (meshes for deposits within 220 m, sized by remaining amount, dimmed when nearly empty), `refresh(id)`.
 
+### render/structureview.js
+`class StructureView({ scene, ground, build, factions, resources })`: procedural claim beacons (mast, rotating dish, lamp, banner with the chevron in the allegiance's colours) and extractor rigs (derrick, spinning drill, lamp strip amber while working and pulsing red when full, a hopper that fills in the resource's colour), one shared geometry per kind. `refresh()` after a build or dismantle, `update(dt)` (animation), `setColors()` after an allegiance change, `setGhost(kind, x, z, rot, ok)` (green or red see-through ghost, and the claim radius on the ground for a beacon), `clearGhost()`, `stats()`, `dispose()`. Delivered models replace them through the asset slots `build.beacon` and `build.extractor`.
+
 ### render/character.js
 `loadCharacter(registry, unitKey = 'hero') -> Promise<CharacterProto>` (a port of the 3D build's `loadCharacterProto`: clip mapping with the manifest's overrides, height from the standing pose, stride from the feet, ground curves). `class Avatar({ proto, height? })`: `root` (a Group whose origin is at the feet), `setLocomotion(speed, dt)` (idle, walk and run cross-faded, played at the stride-matched rate), `playOnce(state) -> seconds` (`'interact'` uses the attack clip, else an emote, else nothing), `busy`, `update(dt)`, `setPosition(x, y, z)`, `setYaw(yaw)`, `dispose()`.
 
@@ -256,6 +270,8 @@ All data files carry a `_doc` array and a `version`. `factions.json`, `resources
 - Parts: `{ slot, at: [x, z], rot?, scale?, y? }`; `{ ring: { slot, radius, count, skip?: [indices], rot? } }` (segment i sits at angle `i * 2 PI / count` from local +Z, so index 0 is the front, and faces outward plus `rot`; skipped indices leave gaps such as a gate); `{ row: { slot, from: [x, z], to: [x, z], count } }`; `{ scatter: { slot, count, radius: [min, max], seed? } }` (deterministic per landmark).
 - `interact: [{ kind: 'settlement' | 'colony' | 'cache', at: [x, z], r, label }]`; `lights: [{ at: [x, z], y, color ('primary' | 'secondary' | 'glow' | '#hex'), intensity, range }]`.
 - Prefab ids used by the Frontier: `colony`, `vanguard_fort`, `forsaken_town`, `ascendancy_spire`, `voidborn_camp`, `covenant_citadel`, `swarm_nest`, `crash_site`, `lander_wreck`, `research_ruin`, `survey_outpost`.
+
+**structures.json**: `{ structures: [{ id, name, short, summary, cost, refund (share of the cost a dismantle returns), radius, maxSlope, clearance, spacing, claim?: { radius, strength }, extract?: { rate (per game minute), cap, snap }, slot }] }`. The numbers are preliminary balance values.
 
 **assets.json**: `{ slots: { [slotId]: { category, status, file, faction?, placeholder: { shape, ... }, spec: { footprint: [w, d], height, tris, textures, notes }, fit, collider, castShadow } } }`. Slot ids are dotted: `colony.reactor`, `vanguard.bunker`, `deposit.ferrite`, `scatter.rock_small`. `status`: `requested` (wanted, placeholder shown) -> `delivered` (file in the repo, in game) -> `approved` (signed off); `placeholder` = no request open yet. `file`: `null`, a path relative to `site/last-light/world/`, or `"3d:<file>"` for the 3D build's assets. `collider`: `box` (footprint), `circle` (radius = half the larger footprint side) or `none`. The asset delivery rules (glTF 2.0, PBR, metres, +Y up, base centre at the origin, front toward +Z, triangle and texture budgets) are in `COLLABORATION.md`.
 
@@ -284,6 +300,8 @@ Settings (quality tier) are kept separately under `lastLightWorld_settings` so a
 | `toast` | `{ text, tone }` |
 | `chunk:load`, `chunk:unload` | `{ cx, cz, segs? }` |
 | `save` | `{ ok, reason, bytes }` |
+| `build` | `{ id, kind, x, z }` |
+| `dismantle` | `{ id, kind, x, z }` |
 
 ## 10. Performance budgets
 
@@ -292,7 +310,7 @@ Medium tier on a mid-range PC: 60 fps, at most about 300 draw calls and 600k tri
 ## 11. Testing
 
 - Unit tests: `node --test tests/world/*.test.mjs` (pure modules: determinism, terrain stamps and budget, scatter, collision, factions, territory, sim, entities, economy, save and migration, interactions, building).
-- Browser: headless Chromium through the Playwright library with `--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader`; `?paused` stops the clock and `window.__LLW.step(dt, frames)` advances it. Hooks: `ready`, `error`, `state()`, `step(dt, frames)` (advances, then renders once), `render()`, `teleport(x, z, yaw?)`, `setIntent({ x, z, run })` (world space), `moveTo(x, z)`, `stop()`, `interact()` (presses E; returns the dialog's action labels), `dialogAction(i)`, `closeDialog()`, `setQuality(id)`, `save()`, `reset()`, `simSteps(n)`, `discover(id)`, `give(items)`, `faction.{ join, leave, found, adjust, list }`, `camera(headingDeg, pitchDeg, dist)` (heading 0 = looking north), `groundAt(x, z)`, `points()` (interact points), `deposits(x, z, r)`, `pick(clientX, clientY)` (ground under a screen point), `tap(clientX, clientY)`, `stats()`. `node tests/world/e2e.mjs --out <folder>` drives them end to end.
+- Browser: headless Chromium through the Playwright library with `--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader`; `?paused` stops the clock and `window.__LLW.step(dt, frames)` advances it. Hooks: `ready`, `error`, `state()`, `step(dt, frames)` (advances, then renders once), `render()`, `teleport(x, z, yaw?)`, `setIntent({ x, z, run })` (world space), `moveTo(x, z)`, `stop()`, `interact()` (presses E; returns the dialog's action labels), `dialogAction(i)`, `closeDialog()`, `setQuality(id)`, `save()`, `reset()`, `simSteps(n)`, `discover(id)`, `give(items)`, `faction.{ join, leave, found, adjust, list }`, `camera(headingDeg, pitchDeg, dist)` (heading 0 = looking north), `groundAt(x, z)`, `points()` (interact points), `build.{ menu, check, place, list, collect, dismantle, openMenu, start, confirm, rotate, cancel, view }`, `deposits(x, z, r)`, `pick(clientX, clientY)` (ground under a screen point), `tap(clientX, clientY)`, `stats()`. `node tests/world/e2e.mjs --out <folder>` drives them end to end.
 - No console errors; look at screenshots.
 
 ## 12. Extension points

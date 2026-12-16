@@ -57,7 +57,8 @@ export class InteractionSystem {
     const range = this.cfg.range;
     let best = null, bestD2 = Infinity;
     const now = this.clock();
-    for (const { e, d2 } of this.entities.queryRadius(px, pz, range + DEPOSIT_REACH, 'deposit')) {
+    // scan runs every frame: reuse one result array (and its hit objects) instead of allocating
+    for (const { e, d2 } of this.entities.queryRadius(px, pz, range + DEPOSIT_REACH, 'deposit', this._near)) {
       if (d2 >= bestD2 || (this.build && this.build.isWorked(e.id))) continue;
       const amount = Math.floor(depositAmount(e, now));
       best = { kind: 'deposit', id: e.id, label: e.name || this.resourceName(e.resource), x: e.x, z: e.z, d2, entity: e, available: amount >= 1, amount };

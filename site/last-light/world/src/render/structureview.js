@@ -57,13 +57,14 @@ const at = (geo, x, y, z, rx = 0, ry = 0, rz = 0) => {
 function beaconGeometry() {
   const steel = [
     at(new THREE.CylinderGeometry(1.25, 1.5, 0.45, 8), 0, 0.22, 0),
-    at(new THREE.CylinderGeometry(0.11, 0.17, 7.4, 6), 0, 4.1, 0),
-    at(new THREE.BoxGeometry(1.9, 0.12, 0.12), 0, 7.1, 0),
-    at(new THREE.CylinderGeometry(0.3, 0.3, 0.5, 6), 0, 7.65, 0),
+    at(new THREE.CylinderGeometry(0.16, 0.25, 7.4, 8), 0, 4.1, 0),
+    at(new THREE.BoxGeometry(2.0, 0.18, 0.18), 0, 7.1, 0),
+    at(new THREE.CylinderGeometry(0.34, 0.34, 0.55, 8), 0, 7.65, 0),
+    at(new THREE.BoxGeometry(0.62, 0.9, 0.5), 0, 1.05, 0),
   ];
   for (let i = 0; i < 3; i++) {
     const a = (i / 3) * PI * 2 + PI / 6;
-    const g = new THREE.CylinderGeometry(0.05, 0.06, 3.9, 4);
+    const g = new THREE.CylinderGeometry(0.07, 0.08, 3.9, 5);
     g.translate(0, 1.95, 0);
     g.rotateZ(-0.33);
     g.rotateY(a);
@@ -116,11 +117,12 @@ export class StructureView {
 
     const hz = hazardTexture();
     this.mat = {
-      steel: new THREE.MeshStandardMaterial({ color: '#4a4440', metalness: 0.72, roughness: 0.58 }),
-      dark: new THREE.MeshStandardMaterial({ color: '#25211f', metalness: 0.6, roughness: 0.7 }),
-      hazard: new THREE.MeshStandardMaterial({ map: hz, metalness: 0.3, roughness: 0.6, side: THREE.DoubleSide }),
-      lamp: new THREE.MeshStandardMaterial({ color: '#2a1a0a', emissive: '#ffb35c', emissiveIntensity: 3.0 }),
-      drill: new THREE.MeshStandardMaterial({ color: '#6b625a', metalness: 0.85, roughness: 0.35 }),
+      // rusted plating: little metalness, or it reads black away from the sky's reflection
+      steel: new THREE.MeshStandardMaterial({ color: '#6e5c4f', metalness: 0.42, roughness: 0.64 }),
+      dark: new THREE.MeshStandardMaterial({ color: '#3b332e', metalness: 0.38, roughness: 0.74 }),
+      hazard: new THREE.MeshStandardMaterial({ map: hz, metalness: 0.2, roughness: 0.62, side: THREE.DoubleSide }),
+      lamp: new THREE.MeshStandardMaterial({ color: '#3a2410', emissive: '#ff9f40', emissiveIntensity: 2.0 }),
+      drill: new THREE.MeshStandardMaterial({ color: '#8d8177', metalness: 0.6, roughness: 0.4 }),
       banner: null,
     };
     this.geo = {
@@ -133,7 +135,7 @@ export class StructureView {
       bit: new THREE.ConeGeometry(0.32, 0.6, 8),
       ring: new THREE.TorusGeometry(0.3, 0.06, 5, 12),
       hopper: new THREE.BoxGeometry(0.72, 1, 0.72),
-      strip: new THREE.BoxGeometry(1.02, 0.08, 1.02),
+      strip: new THREE.BoxGeometry(1.06, 0.1, 1.06),
     };
     this._bannerKey = '';
     this.setColors();
@@ -203,7 +205,7 @@ export class StructureView {
       bit.rotation.x = PI; bit.position.y = -1.85; it.drill.add(bit);
       if (!ghost) for (const o of it.drill.children) o.castShadow = true;
       it.lamp = m(this.geo.strip, this.mat.lamp);
-      it.lamp.position.y = 4.32;
+      it.lamp.position.y = 4.0;   // a glowing band round the motor housing
       it.lampMat = ghost ? null : this.mat.lamp.clone();
       if (it.lampMat) it.lamp.material = it.lampMat;
       it.fill = m(this.geo.hopper, this.mat.dark);
@@ -265,8 +267,8 @@ export class StructureView {
         it.fill.scale.y = f;
         it.fill.position.y = 0.3 + f * 0.5 + 0.2;
         if (it.lampMat) {
-          it.lampMat.emissive.set(full ? '#ff4d3a' : '#ffb35c');
-          it.lampMat.emissiveIntensity = full ? 2.2 + Math.sin(t * 5) * 1.2 : working ? 3.0 : 0.6;
+          it.lampMat.emissive.set(full ? '#ff3a24' : '#ff9f40');
+          it.lampMat.emissiveIntensity = full ? 1.1 + Math.sin(t * 5) * 0.7 : working ? 1.8 : 0.35;
         }
       }
     }

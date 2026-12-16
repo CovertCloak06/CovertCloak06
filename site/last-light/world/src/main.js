@@ -663,6 +663,13 @@ async function boot() {
       if (dist < 6) continue;
       out.push({ id: lm.id, label: lm.name, kind: lm.kind, bearing: bearingDeg(dx, dz), dist, color: ownerColor(lm.owner) });
     }
+    for (const e of build.list()) {
+      const dx = e.x - px, dz = e.z - pz;
+      const dist = Math.hypot(dx, dz);
+      if (dist < 6 || dist > 400) continue;
+      const def = build.def(e.kind);
+      out.push({ id: e.id, label: def ? def.short : 'Structure', kind: 'structure', bearing: bearingDeg(dx, dz), dist, color: ownerColor('player') });
+    }
     return out;
   }
   function locationInfo(px, pz) {
@@ -1005,6 +1012,7 @@ async function boot() {
   hud.hideLoading();
   const welcome = loaded.state ? 'Welcome back to the Frontier' : 'The Frontier: find the other factions, gather resources, choose a side';
   hud.toast(welcome, 'info');
+  if (!loaded.state) hud.toast(input.touch ? 'Tap the Build button to raise claim beacons and extractor rigs' : 'Press B to build claim beacons and extractor rigs', 'info');
   for (const n of bootNotes) hud.toast(n.text, n.tone);
   LLW.ready = true;
   log(`ready v${VERSION} · ${quality} · ${entities.count} entities · save ${loaded.status}${PAUSED ? ' · paused' : ''}`);
